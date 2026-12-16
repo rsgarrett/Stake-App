@@ -15,5 +15,5 @@ export async function login(formData: { email: string; password: string }) {
     return { error: error.message }
   }
 
-  redirect("/modules/leadership")
+  redirect("/dashboard")
 }

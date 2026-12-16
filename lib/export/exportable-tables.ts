@@ -7,8 +7,6 @@ export const EXPORTABLE_TABLES = [
   { table: "leadership_positions", label: "Leadership positions" },
   { table: "calling_history", label: "Calling history" },
   { table: "interviews", label: "Interviews" },
-  { table: "welfare_cases", label: "Welfare cases" },
-  { table: "self_reliance_participants", label: "Self-reliance participants" },
   { table: "missionary_applications", label: "Missionary applications" },
   { table: "full_time_missionaries", label: "Full-time missionaries" },
   { table: "temple_attendance", label: "Temple attendance" },

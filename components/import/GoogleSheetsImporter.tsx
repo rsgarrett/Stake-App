@@ -8,7 +8,6 @@ import { englishMenuTitleCase } from "@/lib/utils/english-menu-title-case"
 const AVAILABLE_TABLES = [
   "callings",
   "meetings",
-  "welfare_cases",
   "missionary_applications",
   "temple_attendance",
   "youth_programs",

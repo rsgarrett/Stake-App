@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils/cn"
 import { createClient } from "@/lib/supabase/client"
 import { canAccessCallingTracker, canAccessInterviews } from "@/lib/auth/module-access"
 import {
+  Home,
+  ListChecks,
   Users,
   Calendar,
   MessageSquare,
@@ -18,7 +20,9 @@ import {
 } from "lucide-react"
 
 const navigation = [
+  { name: "My Week", href: "/dashboard", icon: Home },
   { name: "Meetings", href: "/modules/meetings", icon: Calendar },
+  { name: "Assignments", href: "/modules/assignments", icon: ListChecks },
   { name: "Callings", href: "/modules/leadership", icon: Users, requiresCallingTracker: true },
   { name: "Communication", href: "/modules/communication", icon: MessageSquare },
   { name: "Conferences", href: "/modules/conferences", icon: Mic },

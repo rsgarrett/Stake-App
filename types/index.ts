@@ -132,40 +132,6 @@ export interface ConferenceSpeaker {
   updated_at: string
 }
 
-// Welfare Module Types
-export interface WelfareCase {
-  id: string
-  case_number: string
-  stake_id: string
-  ward_id?: string
-  status: "open" | "closed" | "pending"
-  case_notes: string // encrypted
-  created_by: string
-  created_at: string
-  updated_at: string
-}
-
-export interface SelfRelianceParticipant {
-  id: string
-  participant_name: string
-  course_name: string
-  start_date?: string
-  completion_date?: string
-  status: "enrolled" | "completed" | "dropped"
-  stake_id: string
-  created_at: string
-  updated_at: string
-}
-
-export interface EmploymentService {
-  id: string
-  service_type: string
-  description?: string
-  stake_id: string
-  created_at: string
-  updated_at: string
-}
-
 // Missionary Module Types
 export interface MissionaryApplication {
   id: string
@@ -232,7 +198,7 @@ export interface TempleInterview {
   conducted_date?: string
   interviewer_id: string
   status: "scheduled" | "completed" | "cancelled"
-  notes?: string // encrypted
+  notes?: string // legacy column; the app no longer reads or writes it
   created_at: string
   updated_at: string
 }
@@ -424,7 +390,7 @@ export interface Interview {
   conducted_date?: string
   interviewer_id: string
   status: "scheduled" | "completed" | "cancelled"
-  notes?: string // encrypted
+  notes?: string // legacy column; the app no longer reads or writes it
   created_at: string
   updated_at: string
 }
@@ -441,7 +407,7 @@ export interface InterviewSchedule {
 export interface InterviewNote {
   id: string
   interview_id: string
-  note_content: string // encrypted
+  note_content: string // legacy table; the app no longer reads or writes it
   created_by: string
   created_at: string
   updated_at: string

@@ -1,138 +1,141 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
 import type { CurriculumKey } from "@/lib/training/regimen-types"
 
-export type ProgressRow = {
-  lesson_id: string
-  status: "completed" | "in_progress"
-  completed_at: string | null
-  reflection_note: string | null
+const TABLE = "role_training_progress"
+
+function isMissingTable(message: string): boolean {
+  return /role_training_progress|schema cache|does not exist/i.test(message)
 }
 
 /**
- * Persist lesson completion for a role curriculum (Supabase-backed).
+ * The signed-in person's training check-offs (role tracks and the app tutorial).
+ *
+ * Everything is stored in `role_training_progress`, one row per finished item.
+ * Lesson ids are unique across tracks, so one set of finished ids covers them all.
  */
-export function useRoleTrainingProgress(curriculumKey: CurriculumKey) {
-  const supabase = createClient()
-  const [rows, setRows] = useState<ProgressRow[]>([])
+export function useTrainingProgress() {
+  const supabase = useMemo(() => createClient(), [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [userId, setUserId] = useState<string | null>(null)
   const [stakeId, setStakeId] = useState<string | null>(null)
-  const [tableMissing, setTableMissing] = useState(false)
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user) {
-        setUserId(null)
-        setRows([])
-        return
-      }
-      setUserId(user.id)
-
-      const { data: profile } = await supabase
-        .from("users")
-        .select("stake_id")
-        .eq("id", user.id)
-        .maybeSingle()
-      setStakeId(profile?.stake_id ?? null)
-
-      const { data, error: qErr } = await supabase
-        .from("role_training_progress")
-        .select("lesson_id, status, completed_at, reflection_note")
-        .eq("user_id", user.id)
-        .eq("curriculum_key", curriculumKey)
-
-      if (qErr) {
-        const msg = qErr.message || ""
-        if (/role_training_progress|schema cache|does not exist/i.test(msg)) {
-          setTableMissing(true)
-          setRows([])
-          return
-        }
-        throw qErr
-      }
-      setTableMissing(false)
-      setRows((data || []) as ProgressRow[])
-    } catch (err) {
-      console.error("[role-training-progress]", err)
-      setError(err instanceof Error ? err.message : "Could not load progress")
-    } finally {
-      setLoading(false)
-    }
-  }, [curriculumKey, supabase])
+  const [role, setRole] = useState<string | null>(null)
+  const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set())
+  const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set())
+  const [canSave, setCanSave] = useState(true)
+  const busy = useRef<Set<string>>(new Set())
 
   useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser()
+        if (cancelled) return
+        if (!user) {
+          setCanSave(false)
+          return
+        }
+        setUserId(user.id)
+
+        const [profileRes, progressRes] = await Promise.all([
+          supabase.from("users").select("role, stake_id").eq("id", user.id).maybeSingle(),
+          supabase.from(TABLE).select("lesson_id, status").eq("user_id", user.id),
+        ])
+        if (cancelled) return
+
+        setRole((profileRes.data?.role as string | undefined) ?? null)
+        setStakeId((profileRes.data?.stake_id as string | undefined) ?? null)
+
+        if (progressRes.error) {
+          console.error("[training-progress] load", progressRes.error)
+          setCanSave(false)
+          setError(
+            isMissingTable(progressRes.error.message || "")
+              ? "Check-offs cannot be saved yet. Please tell the stake clerk."
+              : "Your check-offs could not be loaded. Refresh the page to try again."
+          )
+          return
+        }
+        const done = new Set<string>()
+        for (const row of progressRes.data ?? []) {
+          if (row.status === "completed") done.add(row.lesson_id as string)
+        }
+        setCompletedIds(done)
+      } catch (err) {
+        console.error("[training-progress] load", err)
+        if (!cancelled) {
+          setCanSave(false)
+          setError("Your check-offs could not be loaded. Refresh the page to try again.")
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
     void load()
-  }, [load])
+    return () => {
+      cancelled = true
+    }
+  }, [supabase])
 
-  const completedIds = useMemo(() => {
-    return new Set(
-      rows.filter((r) => r.status === "completed").map((r) => r.lesson_id)
-    )
-  }, [rows])
+  /** Check an item off, or clear its check mark. Saves right away. */
+  const toggle = useCallback(
+    async (curriculumKey: CurriculumKey, lessonId: string) => {
+      if (!userId || !canSave) return
+      if (busy.current.has(lessonId)) return
+      busy.current.add(lessonId)
 
-  const toggleLesson = useCallback(
-    async (lessonId: string, reflectionNote?: string) => {
-      if (!userId) {
-        setError("Sign in to save training completion.")
-        return
-      }
-      if (tableMissing) {
-        setError("Run migration 079_role_training_progress.sql in Supabase, then refresh.")
-        return
-      }
+      const wasDone = completedIds.has(lessonId)
+      const apply = (done: boolean) =>
+        setCompletedIds((prev) => {
+          const next = new Set(prev)
+          if (done) next.add(lessonId)
+          else next.delete(lessonId)
+          return next
+        })
+      const markSaving = (saving: boolean) =>
+        setSavingIds((prev) => {
+          const next = new Set(prev)
+          if (saving) next.add(lessonId)
+          else next.delete(lessonId)
+          return next
+        })
 
-      const existing = rows.find((r) => r.lesson_id === lessonId)
-      if (existing?.status === "completed") {
-        const { error: delErr } = await supabase
-          .from("role_training_progress")
-          .delete()
-          .eq("user_id", userId)
-          .eq("curriculum_key", curriculumKey)
-          .eq("lesson_id", lessonId)
-        if (delErr) {
-          setError(delErr.message)
-          return
-        }
-      } else {
-        const payload = {
-          user_id: userId,
-          stake_id: stakeId,
-          curriculum_key: curriculumKey,
-          lesson_id: lessonId,
-          status: "completed" as const,
-          completed_at: new Date().toISOString(),
-          reflection_note: reflectionNote?.trim() || null,
-        }
-        const { error: upErr } = await supabase
-          .from("role_training_progress")
-          .upsert(payload, { onConflict: "user_id,curriculum_key,lesson_id" })
-        if (upErr) {
-          setError(upErr.message)
-          return
-        }
+      setError(null)
+      apply(!wasDone)
+      markSaving(true)
+      try {
+        const result = wasDone
+          ? await supabase.from(TABLE).delete().eq("user_id", userId).eq("lesson_id", lessonId)
+          : await supabase.from(TABLE).upsert(
+              {
+                user_id: userId,
+                stake_id: stakeId,
+                curriculum_key: curriculumKey,
+                lesson_id: lessonId,
+                status: "completed",
+                completed_at: new Date().toISOString(),
+              },
+              { onConflict: "user_id,curriculum_key,lesson_id" }
+            )
+        if (result.error) throw result.error
+      } catch (err) {
+        console.error("[training-progress] save", err)
+        apply(wasDone)
+        setError("That did not save. Check your connection and try again.")
+      } finally {
+        busy.current.delete(lessonId)
+        markSaving(false)
       }
-      await load()
     },
-    [userId, stakeId, curriculumKey, rows, tableMissing, supabase, load]
+    [userId, stakeId, canSave, completedIds, supabase]
   )
 
-  return {
-    loading,
-    error,
-    tableMissing,
-    rows,
-    completedIds,
-    toggleLesson,
-    reload: load,
-    signedIn: Boolean(userId),
-  }
+  return { loading, error, role, completedIds, savingIds, canSave, toggle }
 }
+
+export type TrainingProgress = ReturnType<typeof useTrainingProgress>

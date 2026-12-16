@@ -81,6 +81,9 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/register") ||
     request.nextUrl.pathname.startsWith("/auth/callback") ||
     request.nextUrl.pathname.startsWith("/recommend-calling") ||
+    // Public, no-login forms: propose a council topic, book an interview time.
+    request.nextUrl.pathname.startsWith("/submit-topic") ||
+    request.nextUrl.pathname.startsWith("/book") ||
     request.nextUrl.pathname.startsWith("/claim-seat") ||
     request.nextUrl.pathname.startsWith("/open-web") ||
     request.nextUrl.pathname.startsWith("/church-web")
@@ -92,7 +95,7 @@ export async function updateSession(request: NextRequest) {
         request.nextUrl.pathname.startsWith("/register"))
     ) {
       const url = request.nextUrl.clone()
-      url.pathname = "/modules/leadership"
+      url.pathname = "/dashboard"
       return NextResponse.redirect(url)
     }
     return supabaseResponse

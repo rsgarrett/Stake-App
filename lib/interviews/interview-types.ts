@@ -9,8 +9,15 @@ export const INTERVIEW_TYPE_OPTIONS = [
   { value: "calling", label: "Calling" },
   { value: "release", label: "Release" },
   { value: "bishop_1_on_1", label: "Bishop One-on-One" },
+  { value: "leader_1_on_1", label: "Leader One-on-One" },
+  { value: "ecclesiastical_endorsement", label: "Ecclesiastical Endorsement" },
   { value: "other", label: "Other" },
 ] as const
+
+/** True when `value` is one of the types offered on the schedule form. */
+export function isInterviewTypeValue(value: string | null | undefined): boolean {
+  return INTERVIEW_TYPE_OPTIONS.some((o) => o.value === value)
+}
 
 const LABEL_BY_VALUE: Record<string, string> = Object.fromEntries(
   INTERVIEW_TYPE_OPTIONS.map((o) => [o.value, o.label])

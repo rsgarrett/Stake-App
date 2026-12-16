@@ -13,8 +13,14 @@ import {
   ArrowLeft, Plus, Trash2, Clock, Music, Calendar,
   FileText, Lightbulb, ChevronDown, ChevronUp, Check, X,
   Send, UserCheck, Edit2, GripVertical, ExternalLink,
-  Printer, BookOpen
+  Printer, BookOpen, ListChecks, Timer
 } from "lucide-react"
+import { ConferenceChecklist } from "@/components/conferences/conference-checklist"
+import { SessionLiveClock } from "@/components/conferences/session-live-clock"
+import { StakeBusinessFromTracker } from "@/components/conferences/stake-business-from-tracker"
+import { StartFromPreviousConference } from "@/components/conferences/start-from-previous-conference"
+import { useConferenceTasks } from "@/lib/conferences/use-conference-tasks"
+import { buildClockPlan } from "@/lib/conferences/session-clock"
 
 import type {
   ConferenceSession, ConferenceProgramItem, ConferenceMinisteringVisit,
@@ -61,9 +67,10 @@ interface SpecialEvent {
   include_sustaining?: boolean
   stand_seating?: string | null
   streaming_notes?: string | null
+  stake_id?: string | null
 }
 
-type TabView = "sessions" | "conducting" | "business" | "notes" | "suggestions"
+type TabView = "sessions" | "checklist" | "conducting" | "business" | "notes" | "suggestions"
 
 const inputClass = "w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm bg-white text-gray-900 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 text-sm"
 const selectClass = "px-3 py-2 border border-gray-300 rounded-md shadow-sm bg-white text-gray-900 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 text-sm"
@@ -207,6 +214,10 @@ export default function ConferenceDetailPage() {
     enabled: !loading,
     setRows: setSuggestions,
   })
+  // Planning checklist (migration 088). Reports "missing" and stays idle until that update is applied.
+  const checklist = useConferenceTasks(eventId, !loading && Boolean(eventId))
+  /** Session whose live clock is open (local to this screen; never saved or printed). */
+  const [liveClockSessionId, setLiveClockSessionId] = useState<string | null>(null)
 
   const programCollab = useSupabaseYDoc({
     room: eventId ? `agenda:sheet:conference:${eventId}` : null,
@@ -918,12 +929,24 @@ export default function ConferenceDetailPage() {
       <div className="-mx-3 mb-6 flex gap-1 overflow-x-auto border-b px-3 pb-px [-webkit-overflow-scrolling:touch] sm:mx-0 sm:px-0">
         {([
           { key: "sessions" as const, label: `Sessions (${sessions.length})`, icon: Calendar },
+          {
+            key: "checklist" as const,
+            label:
+              checklist.status === "ready"
+                ? `Checklist (${checklist.tasks.filter((t) => t.done).length}/${checklist.tasks.length})`
+                : "Checklist",
+            icon: ListChecks,
+          },
           { key: "business" as const, label: "Stake Business", icon: UserCheck },
           { key: "conducting" as const, label: "Conducting Sheets", icon: Printer },
           { key: "notes" as const, label: `Notes (${notes.length})`, icon: FileText },
           { key: "suggestions" as const, label: `Name Bank (${suggestions.length})`, icon: Lightbulb },
         ]).map(({ key, label, icon: Icon }) => (
-          <button key={key} onClick={() => setTabView(key)}
+          <button key={key} onClick={() => {
+              setTabView(key)
+              // Look again each time the tab is opened, so the checklist appears once its database update is in.
+              if (key === "checklist" && checklist.status !== "ready") void checklist.recheck()
+            }}
             className={`flex shrink-0 items-center rounded-t-md px-2.5 py-2 text-xs font-medium border-b-2 -mb-px sm:px-4 sm:text-sm whitespace-nowrap ${tabView === key ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
             <Icon className="mr-1.5 h-4 w-4 shrink-0 sm:mr-2" />{label}
           </button>
@@ -968,9 +991,19 @@ export default function ConferenceDetailPage() {
           )}
 
           {sessions.length === 0 ? (
-            <Card><CardContent className="py-12 text-center text-gray-500">
-              No sessions yet. Add your first session to start building the conference program.
-            </CardContent></Card>
+            <>
+              <Card><CardContent className="py-12 text-center text-gray-500">
+                No sessions yet. Add your first session to start building the conference program.
+              </CardContent></Card>
+              {/* Only offered while there are no sessions, so a conference is never copied into twice. */}
+              <StartFromPreviousConference
+                eventId={eventId}
+                onCopied={async () => {
+                  await loadData({ background: true })
+                  void checklist.recheck()
+                }}
+              />
+            </>
           ) : (
             sessions.map((session) => {
               const isExpanded = expandedSessions.has(session.id)
@@ -1060,6 +1093,17 @@ export default function ConferenceDetailPage() {
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center justify-end gap-2 sm:pt-0.5 self-end sm:self-start" onClick={(e) => e.stopPropagation()}>
+                      {!isMinisteringVisits && session.session_type !== "dinner" && buildClockPlan(items).steps.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setLiveClockSessionId(session.id)}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-indigo-200 bg-white px-3 text-sm font-medium text-indigo-700 hover:bg-indigo-50 sm:min-h-[36px]"
+                          title="Show the time now against the plan for this session"
+                        >
+                          <Timer className="h-4 w-4" aria-hidden />
+                          Live clock
+                        </button>
+                      )}
                       <button onClick={() => deleteSession(session.id)} className="text-red-400 hover:text-red-600 p-1" title="Delete session">
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -1746,8 +1790,46 @@ export default function ConferenceDetailPage() {
         </div>
       )}
 
+      {tabView === "checklist" && event && (
+        <ConferenceChecklist
+          eventId={eventId}
+          event={{
+            event_type: event.event_type,
+            start_date: event.start_date,
+            end_date: event.end_date,
+            presiding_authority: event.presiding_authority,
+            include_sustaining: event.include_sustaining,
+          }}
+          api={checklist}
+        />
+      )}
+
       {tabView === "conducting" && event && (
         <div className="min-w-0 overflow-x-auto">
+          {/* On screen only: hidden whenever the page is printed, and not part of the Word export. */}
+          {sessions.some((s) => sessionUsesStandardOpeningBlock(s.session_type) && buildClockPlan(s.program_items || []).steps.length > 0) && (
+            <div className="conducting-no-print mx-3 mb-4 rounded-lg border border-indigo-200 bg-white px-4 py-3 print:hidden sm:mx-0">
+              <p className="text-sm font-medium text-gray-900">Live clock for the person conducting</p>
+              <p className="mt-0.5 text-xs text-gray-600">
+                Shows the time now, when each item is planned to start, and whether the session is ahead or behind.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {sessions
+                  .filter((s) => sessionUsesStandardOpeningBlock(s.session_type) && buildClockPlan(s.program_items || []).steps.length > 0)
+                  .map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setLiveClockSessionId(s.id)}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-indigo-200 bg-white px-3 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <Timer className="h-4 w-4 shrink-0" aria-hidden />
+                      {s.session_label}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
           <ConductingSheetView
           event={{
             title: event.title,
@@ -1797,6 +1879,18 @@ export default function ConferenceDetailPage() {
                   </div>
                 )}
               </div>
+
+              {/* Read-only: what the calling tracker shows should be presented at this conference. */}
+              <StakeBusinessFromTracker
+                event={{
+                  id: event.id,
+                  title: event.title,
+                  event_type: event.event_type,
+                  start_date: event.start_date,
+                  end_date: event.end_date,
+                  stake_id: event.stake_id,
+                }}
+              />
 
               <div>
                 <h3 className="font-semibold text-gray-800 text-sm mb-2">Stand Seating Assignments</h3>
@@ -1970,6 +2064,18 @@ export default function ConferenceDetailPage() {
           </Card>
         </div>
       )}
+
+      {(() => {
+        const clockSession = liveClockSessionId ? sessions.find((s) => s.id === liveClockSessionId) : null
+        if (!clockSession) return null
+        return (
+          <SessionLiveClock
+            session={clockSession}
+            sessionDateIso={resolveSessionDisplayDateIso(clockSession, event)}
+            onClose={() => setLiveClockSessionId(null)}
+          />
+        )
+      })()}
 
       <ConfirmDeleteDialog
         open={deleteEventDialogOpen && !!event}
