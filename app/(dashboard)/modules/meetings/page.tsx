@@ -641,7 +641,7 @@ export default function MeetingsPage() {
   const deleteListInterview = async (id: string) => {
     if (
       !confirm(
-        "Delete this interview? Related notes and schedule slots will be removed. This cannot be undone."
+        "Delete this interview? This cannot be undone."
       )
     ) {
       return

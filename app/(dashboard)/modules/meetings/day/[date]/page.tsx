@@ -470,11 +470,6 @@ export default function DayViewPage() {
                         )}
                       </div>
 
-                      {interview.notes && (
-                        <p className="mt-2 text-sm text-gray-600 bg-gray-50 rounded px-2 py-1.5">
-                          {interview.notes}
-                        </p>
-                      )}
                     </CardContent>
                   </Card>
                 ))}

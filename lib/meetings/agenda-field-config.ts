@@ -57,6 +57,14 @@ function slugNorm(mt: string): string {
     .replace(/[\s-]+/g, "_")
 }
 
+/**
+ * Shown under "Ward and Member Needs". Councils counsel about people, but what
+ * is typed here is stored outside Church systems, so it stays general
+ * (General Handbook 38.8, "Privacy of Members").
+ */
+export const MEMBER_NEEDS_PRIVACY_HINT =
+  "Counsel together, but keep what is typed here general. Do not record members' names or personal circumstances."
+
 // -------- Reusable item builders ---------------------------------------------
 
 const calendarReview: AgendaItemConfig = {
@@ -197,7 +205,8 @@ export const AGENDA_TEMPLATES: Record<string, AgendaTemplateConfig> = {
         title: "Ward and Member Needs",
         field_type: "sub_items",
         duration_minutes: 15,
-        sub_item_placeholder: "Ward — member — need",
+        sub_item_placeholder: "Ward — need — how the stake can help",
+        description: MEMBER_NEEDS_PRIVACY_HINT,
       },
       {
         title: "Add Agenda Item",
@@ -589,7 +598,7 @@ export function getSubItemPlaceholder(title: string): string {
   if (lower.includes("add agenda item")) return "Agenda item — submitted by"
   if (lower.includes("action item")) return "Assigned to — status — assignment"
   if (lower.includes("ward and member") || lower.includes("ward & member"))
-    return "Ward — member — need"
+    return "Ward — need — how the stake can help"
   if (lower.includes("salvation"))
     return "Divinely appointed responsibility — item — result"
   if (
@@ -613,4 +622,43 @@ export function getSubItemPlaceholder(title: string): string {
   if (lower.includes("council topic"))
     return "Topic — desired result (Council/Decision/Action)"
   return "Add item"
+}
+
+// -------- Before-the-meeting sections ----------------------------------------
+
+/** Councils whose purpose is to counsel together rather than to hear reports. */
+const COUNCIL_MEETING_TYPES = new Set([
+  "high_council",
+  "high_council_meeting",
+  "stake_council",
+  "stake_council_meeting",
+  "bishops_council",
+  "stake_bishops_council",
+  "elders_quorum_presidents_council",
+  "stake_elders_quorum_council",
+  "elders_quorum_council",
+  "relief_society_presidents_council",
+  "stake_relief_society_council",
+  "coordinating_council",
+])
+
+export function isCouncilMeetingType(meetingType: string | null | undefined): boolean {
+  return COUNCIL_MEETING_TYPES.has(slugNorm(meetingType ?? ""))
+}
+
+/**
+ * Sections of a council agenda that are information to read ahead of time
+ * (calendar, reports, indicators, planning the next agenda) rather than
+ * matters to counsel about. The agenda shows these under "Before the meeting"
+ * and leaves their minutes out of the meeting total.
+ */
+export function isPreReadSection(title: string, meetingType: string | null | undefined): boolean {
+  if (!isCouncilMeetingType(meetingType)) return false
+  const lower = title.trim().toLowerCase()
+  if (lower.includes("calendar")) return true
+  if (lower.includes("assignment report")) return true
+  if (lower.includes("quarterly") || lower.includes("report indicator")) return true
+  if (lower.includes("agenda planning")) return true
+  if (lower.includes("add agenda item")) return true
+  return false
 }

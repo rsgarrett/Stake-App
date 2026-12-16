@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   const requestUrl = new URL(request.url)
   const { searchParams, origin } = requestUrl
   const code = searchParams.get("code")
-  const next = searchParams.get("next") ?? "/modules/leadership"
+  const next = searchParams.get("next") ?? "/dashboard"
   const relaxCookies = isHttpDevHost(requestUrl.hostname, requestUrl.protocol)
 
   if (code) {

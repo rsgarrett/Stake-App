@@ -53,7 +53,7 @@ export default function ResetPasswordPage() {
       setSaving(false)
       return
     }
-    window.location.href = "/modules/leadership"
+    window.location.href = "/dashboard"
   }
 
   return (

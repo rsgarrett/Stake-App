@@ -7,7 +7,11 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
-import { INTERVIEW_TYPE_OPTIONS, MISSION_INTERVIEW_TYPE } from "@/lib/interviews/interview-types"
+import {
+  INTERVIEW_TYPE_OPTIONS,
+  MISSION_INTERVIEW_TYPE,
+  isInterviewTypeValue,
+} from "@/lib/interviews/interview-types"
 import { ensureMissionReadyMissionary } from "@/lib/missionary/mission-ready-defaults"
 
 const inputClass =
@@ -38,7 +42,6 @@ function ScheduleInterviewContent() {
     interview_type: INTERVIEW_TYPE_OPTIONS[0].value as string,
     scheduled_date: "",
     location: "",
-    notes: "",
   })
 
   useEffect(() => {
@@ -48,7 +51,8 @@ function ScheduleInterviewContent() {
     setFormData((prev) => ({
       ...prev,
       interviewee_name: name || prev.interviewee_name,
-      interview_type: type === MISSION_INTERVIEW_TYPE ? MISSION_INTERVIEW_TYPE : prev.interview_type,
+      // Links from Mission Ready and from "Who is due" can choose the type; anything unknown is ignored.
+      interview_type: isInterviewTypeValue(type) ? type : prev.interview_type,
     }))
   }, [searchParams])
 

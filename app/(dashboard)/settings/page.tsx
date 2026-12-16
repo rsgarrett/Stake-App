@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { GoogleSheetsImporter } from "@/components/import/GoogleSheetsImporter"
 import { PermissionsRoster } from "@/components/settings/permissions-roster"
+import { RemindersCard } from "@/components/settings/reminders-card"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { createClient } from "@/lib/supabase/client"
@@ -45,6 +46,10 @@ export default function SettingsPage() {
 
       <div className="mb-8">
         <PermissionsRoster />
+      </div>
+
+      <div className="mb-8">
+        <RemindersCard />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

@@ -18,11 +18,22 @@ import {
   Vote,
   Hand,
   Sparkles,
+  ClipboardCheck,
   Clock,
   Edit,
 } from "lucide-react"
 import { englishMenuTitleCase } from "@/lib/utils/english-menu-title-case"
 import { useLiveRows } from "@/lib/live/use-live-rows"
+import { TRACKER_OPTIONAL_COLUMNS, writeWithOptionalColumns } from "@/lib/callings/optional-columns"
+import {
+  STAGE,
+  advanceUpdates,
+  detectTrackerColumns,
+  getStage,
+  needsLcrStep,
+  revertUpdates,
+  withStageTracking,
+} from "@/lib/callings/tracker-stages"
 
 interface Calling {
   id: string
@@ -42,13 +53,19 @@ interface Calling {
   ward_sustained: boolean
   sustained_date: string | null
   set_apart_date: string | null
+  updated_in_lcr: boolean
   assigned_to_extend: string | null
   set_apart_by: string | null
   notes: string | null
   created_at: string
   status: string
+  /** Added by migration 089; absent until it has been run. */
+  owner_name?: string | null
+  /** Added by migration 089; absent until it has been run. */
+  stage_entered_at?: string | null
 }
 
+/** Steps in the order they are completed. Step n is done once the card has passed list n - 1 on the tracker. */
 const WORKFLOW_STEPS = [
   { key: "submitted", label: "Name Submitted", icon: UserPlus },
   { key: "sp_consideration", label: "SP Considered", icon: Users },
@@ -56,20 +73,41 @@ const WORKFLOW_STEPS = [
   { key: "hc_sustained", label: "HC Sustained", icon: Vote },
   { key: "ward_sustained", label: "Ward / Stake Sustained", icon: Hand },
   { key: "set_apart", label: "Set Apart", icon: Sparkles },
+  { key: "entered_in_lcr", label: "Entered in LCR", icon: ClipboardCheck },
 ]
 
-function getStepIndex(c: Calling): number {
-  if (c.set_apart_date) return 6
-  if (c.sustained_date) return 5
-  if (c.high_council_approval) return 4
-  if (c.bishop_approval) return 3
-  if (c.presidency_approval) return 2
-  return 1
+/** Filter value for each tracker list (same order as the tracker board), then "completed". */
+const STAGE_FILTERS = [
+  "sp_consideration",
+  "bishop_approval",
+  "hc_sustained",
+  "ward_sustained",
+  "set_apart",
+  "enter_in_lcr",
+  "completed",
+]
+
+/** Assignments are not recorded in LCR, so they have one step fewer. */
+function stepsFor(c: Calling) {
+  return needsLcrStep(c.type) ? WORKFLOW_STEPS : WORKFLOW_STEPS.slice(0, WORKFLOW_STEPS.length - 1)
 }
 
-function getStepLabel(index: number): string {
-  if (index >= 6) return "Completed"
-  return WORKFLOW_STEPS[index]?.label || "Unknown"
+/** Number of steps finished (1 = name submitted). Finished steps are green; the next one is yellow. */
+function getStepIndex(c: Calling): number {
+  const stage = getStage(c)
+  return stage === STAGE.DONE ? stepsFor(c).length : stage + 1
+}
+
+/** Shows a date-only value (YYYY-MM-DD) as that calendar day, whatever the time zone. */
+function formatDay(value: string): string {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value
+  return new Date(day).toLocaleDateString()
+}
+
+/** The most recent step finished for a card in the given tracker list. */
+function getStepLabel(stage: number): string {
+  if (stage >= STAGE.DONE) return "Completed"
+  return WORKFLOW_STEPS[stage]?.label || "Unknown"
 }
 
 export default function CallingWorkflowPage() {
@@ -95,33 +133,32 @@ export default function CallingWorkflowPage() {
 
   useEffect(() => { loadData() }, [])
 
-  const advanceStep = async (calling: Calling) => {
-    const step = getStepIndex(calling)
+  /** Saves a step change; a card that moves to another list gets a fresh "entered this list" time. */
+  const saveStepChange = async (calling: Calling, updates: Record<string, unknown>) => {
+    const tracked = withStageTracking(calling, updates, detectTrackerColumns(callings))
+    await writeWithOptionalColumns(tracked, TRACKER_OPTIONAL_COLUMNS, (values) =>
+      liveCallings.patch(calling.id, values)
+    )
+  }
 
-    if (step === 4 && !calling.previous_release_verified) {
+  const advanceStep = async (calling: Calling) => {
+    const stage = getStage(calling)
+
+    if (stage === STAGE.WARD && !calling.previous_release_verified) {
       alert("Cannot advance to Ward / Stake Sustained — the previous release has not been verified.\n\nCheck \"Release Verified\" in the calling details first.")
       return
     }
 
-    const today = new Date().toISOString().split("T")[0]
-    let updates: Record<string, any> = {}
-
-    switch (step) {
-      case 1: updates = { presidency_approval: true }; break
-      case 2: updates = { bishop_approval: true }; break
-      case 3: updates = { high_council_approval: true }; break
-      case 4: updates = { sustained_date: today }; break
-      case 5: updates = { set_apart_date: today, status: "active" }; break
-      default: return
-    }
+    const updates = advanceUpdates(calling)
+    if (!updates) return
 
     try {
-      await liveCallings.patch(calling.id, updates)
+      await saveStepChange(calling, updates)
 
       await supabase.from("calling_workflow_log").insert({
         calling_id: calling.id,
-        action: `step_${step}_completed`,
-        new_status: getStepLabel(step + 1),
+        action: `step_${stage + 1}_completed`,
+        new_status: getStepLabel(getStage({ ...calling, ...updates })),
       }).then(({ error: logErr }) => {
         if (logErr) console.warn("Log error (non-critical):", logErr)
       })
@@ -133,20 +170,11 @@ export default function CallingWorkflowPage() {
   }
 
   const revertStep = async (calling: Calling) => {
-    const step = getStepIndex(calling)
-    let updates: Record<string, any> = {}
-
-    switch (step) {
-      case 2: updates = { presidency_approval: false }; break
-      case 3: updates = { bishop_approval: false }; break
-      case 4: updates = { high_council_approval: false }; break
-      case 5: updates = { sustained_date: null }; break
-      case 6: updates = { set_apart_date: null, status: "pending" }; break
-      default: return
-    }
+    const updates = revertUpdates(calling)
+    if (!updates) return
 
     try {
-      await liveCallings.patch(calling.id, updates)
+      await saveStepChange(calling, updates)
     } catch (err: any) {
       alert("Failed to revert: " + (err.message || "Unknown error"))
     }
@@ -154,13 +182,9 @@ export default function CallingWorkflowPage() {
 
   const getFilteredCallings = () => {
     let list = callings.filter((c) => c.status !== "released")
-    if (filter === "active") return list.filter((c) => getStepIndex(c) < 6)
-    if (filter === "completed") return list.filter((c) => getStepIndex(c) >= 6)
-    if (filter === "sp_consideration") return list.filter((c) => getStepIndex(c) === 1)
-    if (filter === "bishop_approval") return list.filter((c) => getStepIndex(c) === 2)
-    if (filter === "hc_sustained") return list.filter((c) => getStepIndex(c) === 3)
-    if (filter === "ward_sustained") return list.filter((c) => getStepIndex(c) === 4)
-    if (filter === "set_apart") return list.filter((c) => getStepIndex(c) === 5)
+    if (filter === "active") return list.filter((c) => getStage(c) < STAGE.DONE)
+    const stage = STAGE_FILTERS.indexOf(filter)
+    if (stage >= 0) return list.filter((c) => getStage(c) === stage)
     return list
   }
 
@@ -183,20 +207,22 @@ export default function CallingWorkflowPage() {
       </div>
 
       {/* Stage Summary */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 mb-6">
-        {WORKFLOW_STEPS.map((step, i) => {
-          const count = callings.filter((c) => getStepIndex(c) === i + 1).length
+      {/* One tile per tracker list, labeled with the last step finished; tap a tile to show those cards. */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-6">
+        {WORKFLOW_STEPS.map((step, stage) => {
+          const count = callings.filter((c) => getStage(c) === stage).length
+          const stageFilter = STAGE_FILTERS[stage]
           return (
             <button
               key={step.key}
-              onClick={() => setFilter(filter === step.key ? "all" : step.key)}
+              onClick={() => setFilter(filter === stageFilter ? "all" : stageFilter)}
               className={`p-3 rounded-lg border text-center transition-all ${
-                filter === step.key ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-200" : "border-gray-200 hover:border-gray-300"
+                filter === stageFilter ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-200" : "border-gray-200 hover:border-gray-300"
               }`}
             >
               <step.icon className="h-5 w-5 mx-auto mb-1 text-gray-600" />
               <div className="text-lg font-bold">{count}</div>
-              <div className="text-[10px] text-gray-500 leading-tight">{step.label}</div>
+              <div className="text-[10px] text-gray-500 leading-tight">{getStepLabel(stage)}</div>
             </button>
           )
         })}
@@ -214,16 +240,17 @@ export default function CallingWorkflowPage() {
             {englishMenuTitleCase("All callings")} ({callings.length})
           </option>
           <option value="active">
-            {englishMenuTitleCase("In progress")} ({callings.filter((c) => getStepIndex(c) < 6).length})
+            {englishMenuTitleCase("In progress")} ({callings.filter((c) => getStage(c) < STAGE.DONE).length})
           </option>
           <option value="completed">
-            {englishMenuTitleCase("Completed")} ({callings.filter((c) => getStepIndex(c) >= 6).length})
+            {englishMenuTitleCase("Completed")} ({callings.filter((c) => getStage(c) === STAGE.DONE).length})
           </option>
           <option value="sp_consideration">{englishMenuTitleCase("SP consideration")}</option>
           <option value="bishop_approval">{englishMenuTitleCase("Bishop approval")}</option>
           <option value="hc_sustained">{englishMenuTitleCase("HC sustained")}</option>
           <option value="ward_sustained">{englishMenuTitleCase("Ward sustained")}</option>
           <option value="set_apart">{englishMenuTitleCase("Set apart")}</option>
+          <option value="enter_in_lcr">{englishMenuTitleCase("Enter in LCR")}</option>
         </select>
       </div>
 
@@ -234,6 +261,9 @@ export default function CallingWorkflowPage() {
         ) : (
           filtered.map((calling) => {
             const currentStep = getStepIndex(calling)
+            const stage = getStage(calling)
+            const steps = stepsFor(calling)
+            const completed = stage === STAGE.DONE
             const isExpanded = expandedId === calling.id
             return (
               <Card key={calling.id} className="overflow-hidden">
@@ -258,7 +288,7 @@ export default function CallingWorkflowPage() {
 
                   {/* Mini progress dots */}
                   <div className="flex items-center space-x-1 mr-4">
-                    {WORKFLOW_STEPS.map((_, i) => (
+                    {steps.map((_, i) => (
                       <div
                         key={i}
                         className={`h-2.5 w-2.5 rounded-full ${
@@ -271,9 +301,9 @@ export default function CallingWorkflowPage() {
 
                   <div className="text-right">
                     <span className={`inline-block px-2 py-1 text-xs font-medium rounded-full ${
-                      currentStep >= 6 ? "bg-green-100 text-green-800" : "bg-yellow-100 text-yellow-800"
+                      completed ? "bg-green-100 text-green-800" : "bg-yellow-100 text-yellow-800"
                     }`}>
-                      {currentStep >= 6 ? "Completed" : getStepLabel(currentStep)}
+                      {getStepLabel(stage)}
                     </span>
                   </div>
                 </div>
@@ -282,12 +312,12 @@ export default function CallingWorkflowPage() {
                   <div className="border-t px-4 py-4 bg-gray-50">
                     {/* Full stepper */}
                     <div className="flex items-center justify-between mb-6">
-                      {WORKFLOW_STEPS.map((step, i) => {
+                      {steps.map((step, i) => {
                         const done = i + 1 <= currentStep
                         const active = i + 1 === currentStep + 1
                         return (
                           <div key={step.key} className="flex flex-col items-center flex-1">
-                            <div className={`flex items-center justify-center h-10 w-10 rounded-full border-2 mb-1 ${
+                            <div className={`flex items-center justify-center h-8 w-8 sm:h-10 sm:w-10 rounded-full border-2 mb-1 ${
                               done ? "border-green-500 bg-green-500 text-white" :
                               active ? "border-yellow-400 bg-yellow-50 text-yellow-600" :
                               "border-gray-200 bg-white text-gray-300"
@@ -303,17 +333,21 @@ export default function CallingWorkflowPage() {
                     </div>
 
                     {/* Action buttons */}
-                    <div className="flex items-center justify-between">
-                      <div className="flex space-x-2">
-                        {currentStep > 1 && currentStep <= 6 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        {stage > STAGE.SP && (
                           <Button size="sm" variant="outline" onClick={() => revertStep(calling)}>
                             <ArrowLeft className="h-3 w-3 mr-1" />Revert Step
                           </Button>
                         )}
-                        {currentStep < 6 && (
+                        {!completed && (
                           <Button size="sm" onClick={() => advanceStep(calling)}>
                             <ArrowRight className="h-3 w-3 mr-1" />
-                            {currentStep === 5 ? "Mark Set Apart" : "Advance to Next Step"}
+                            {stage === STAGE.SET_APART
+                              ? "Mark Set Apart"
+                              : stage === STAGE.LCR
+                                ? "Mark Entered in LCR"
+                                : "Advance to Next Step"}
                           </Button>
                         )}
                       </div>
@@ -348,13 +382,13 @@ export default function CallingWorkflowPage() {
                         {calling.sustained_date && (
                           <div className="bg-white rounded p-2 border">
                             <span className="text-gray-500">Ward / Stake Sustained:</span>{" "}
-                            <span className="font-medium">{new Date(calling.sustained_date).toLocaleDateString()}</span>
+                            <span className="font-medium">{formatDay(calling.sustained_date)}</span>
                           </div>
                         )}
                         {calling.set_apart_date && (
                           <div className="bg-white rounded p-2 border">
                             <span className="text-gray-500">Set Apart:</span>{" "}
-                            <span className="font-medium">{new Date(calling.set_apart_date).toLocaleDateString()}</span>
+                            <span className="font-medium">{formatDay(calling.set_apart_date)}</span>
                           </div>
                         )}
                         {calling.assigned_to_extend && (

@@ -1,372 +1,250 @@
 import type { RoleCurriculum } from "@/lib/training/regimen-types"
-import { LINKS, STANDARD_DISCLAIMER } from "@/lib/training/curricula/shared-links"
+import {
+  LIFE_HELP_ABUSE,
+  PROTECTING_CHILDREN_TRAINING,
+  handbookChapter,
+  handbookSection,
+} from "@/lib/training/curricula/shared-links"
 
 /**
- * Ultimate high council regimen — distinct from presidency/bishopric paths.
+ * High Council 101.
+ *
+ * `steps` follow the General Handbook sections listed in `sources`.
+ * `ourStake` is this stake's own practice, taken from the stake presidency's
+ * High Council 101 orientation. Keep that wording unless the presidency changes it.
  */
 export const HIGH_COUNCIL_CURRICULUM: RoleCurriculum = {
   key: "high_council",
-  title: "High Council 101 — Strengthening the Stake",
+  slug: "high-council",
+  title: "High Council 101",
   shortTitle: "High Council",
   audience: "Stake high councilors",
   intro:
-    "You are called as a high priest to serve under the stake president’s keys: strengthen assigned wards, teach with the Spirit, keep confidences, and help the stake move God’s work—without taking the bishop’s place.",
-  disclaimer: STANDARD_DISCLAIMER,
-  designNotes: [
-    "Short lessons fit between ward visits and work.",
-    "Phases move from identity → weekly duties → hard scenarios → lifelong habits.",
-    "Practice prompts prepare you for real bishop conversations and stake council moments.",
-    "Mark lessons complete so the stake presidency can mentor from shared progress.",
-    "When Handbook language changes, the linked chapters on churchofjesuschrist.org win.",
-  ],
-  cadence: {
-    first14Days:
-      "Finish Foundation lessons, complete Protecting Children, and clarify your ward and organization assignments with the stake presidency.",
-    first90Days:
-      "Complete Core and Application. After each ward visit, note one follow-up you own.",
-    ongoing:
-      "Each quarter revisit a Mastery lesson and a recent General Conference talk on ministering or teaching.",
-  },
-  officialResources: [
-    { label: "6. Stake Leadership", href: LINKS.hb6, description: "High council calling and assignments." },
-    { label: "4. Leadership and Councils", href: LINKS.hb4, description: "How to counsel, delegate, and teach." },
-    { label: "8. Elders Quorum", href: LINKS.hb8, description: "When assigned to instruct EQ presidencies." },
-    { label: "General Handbook", href: LINKS.handbook },
-    { label: "Handbooks and Callings", href: LINKS.handbooksCallings },
-    { label: "Protecting Children training", href: LINKS.protectingChildrenTraining },
-    { label: "Teaching in the Savior’s Way", href: LINKS.teachingSaviorsWay },
-    { label: "Effective Ministering (video)", href: LINKS.effectiveMinisteringVideo },
-    { label: "Come Follow Me", href: LINKS.comeFollowMe },
-    { label: "General Conference", href: LINKS.generalConference },
-  ],
+    "You were called because of your testimony and prior faithful service. This track lines you up with the stake presidency before you represent them in the wards.",
   lessons: [
     {
-      id: "hc-f1-calling",
-      phase: "foundation",
-      title: "Your calling under priesthood keys",
-      estimatedMinutes: 10,
-      objective: "Describe how a high councilor acts under the stake president’s keys.",
-      summary:
-        "High councilors are called by the stake presidency and sustained. You do not hold stake keys. Your influence comes from faithfulness, assignment, and unity with the presidency—not independent authority over wards.",
-      handbook: [
-        { label: "6. Stake Leadership", href: LINKS.hb6 },
-        { label: "3. Priesthood Principles", href: LINKS.hb3 },
+      id: "hc-represent",
+      title: "You represent the stake presidency",
+      minutes: 3,
+      why: "High councilors are called by the stake presidency and act under their direction. You do not hold stake keys. Your influence comes from faithfulness, assignment, and unity with the presidency, not from independent authority over wards.",
+      steps: [
+        "Read Handbook 6.5. It is the high council’s own section, and it is short.",
+        "Confirm your ward and organization assignments with the stake presidency.",
+        "Counsel with the stake presidency and sustain their decisions on ordinations and callings.",
+        "Ask clarifying questions privately. Speak as one voice publicly after decisions are made.",
       ],
-      videos: [
-        { label: "Handbooks and Callings", href: LINKS.handbooksCallings },
+      ourStake: [
+        "Members know you serve on the high council. Your kindness and integrity matter in every setting.",
       ],
-      practice:
-        "Write how you will introduce yourself to a bishop: who you represent and what you will never do (preside over him).",
-      reflectionPrompt: "Where might I be tempted to ‘run’ a ward instead of support it?",
-      required: true,
+      sources: [
+        handbookSection(6, "6.5", "High Council"),
+        handbookSection(6, "6.5.1", "Represent the Stake Presidency"),
+        handbookSection(3, "3.4.1", "Priesthood Keys"),
+      ],
     },
     {
-      id: "hc-f2-confidential",
-      phase: "foundation",
-      title: "Confidentiality and trust",
-      estimatedMinutes: 8,
-      objective: "Protect sacred information learned in interviews, councils, and visits.",
-      summary:
-        "Bishops and members will only be open if you keep confidences. Share personal information only as the Handbook and stake president direct. Gossip destroys high council effectiveness faster than any skill gap.",
-      handbook: [
-        { label: "31. Interviews and Counseling", href: LINKS.hb31 },
-        { label: "4. Councils — confidentiality", href: LINKS.hb4 },
+      id: "hc-ward",
+      title: "Your assigned ward and its bishop",
+      minutes: 3,
+      why: "The stake presidency assigns a high councilor to each ward. The bishop holds the keys for his ward. You support him. You do not preside over him.",
+      steps: [
+        "Meet the bishop regularly, not only in a crisis. Ask how you can help and what he expects.",
+        "Attend bishopric meeting and ward council when you are invited or assigned.",
+        "Praise publicly. Counsel privately.",
+        "If you and a bishop disagree, do not lobby members. Counsel with him privately and involve the stake presidency when needed.",
       ],
-      videos: [
-        { label: "Life Help", href: LINKS.lifeHelp },
+      ourStake: [
+        "Think of yourself as a trusted “third counselor” and resource to the bishop.",
+        "Be first on the ward council agenda with stake updates.",
+        "Attend sacrament meeting in your assigned ward most Sundays. On fast Sunday, attend your home ward unless directed otherwise.",
+        "Sit with the bishopric on the stand when you are assigned there. When a member of the stake presidency attends, he typically sits next to the bishop.",
+        "Attend ward activities with your spouse when possible.",
       ],
-      practice:
-        "List three topics you will never discuss in the hallway after stake council.",
-      reflectionPrompt: "Have I repeated a story that was not mine to tell?",
-      required: true,
+      sources: [
+        handbookSection(6, "6.5.1", "Represent the Stake Presidency"),
+        handbookSection(7, "7.1", "The Bishop and His Counselors"),
+      ],
     },
     {
-      id: "hc-f3-handbook",
-      phase: "foundation",
-      title: "Learn duty from the Handbook",
-      estimatedMinutes: 8,
-      objective: "Make the current Handbook your first reference before offering opinions.",
-      summary:
-        "Doctrine and Covenants 107:99 invites every man to learn his duty. Search chapters related to your assignments (youth, Primary, EQ, missionary, etc.) and teach from section numbers when you instruct others.",
-      handbook: [
-        { label: "General Handbook", href: LINKS.handbook },
-        { label: "Handbooks and Callings", href: LINKS.handbooksCallings },
+      id: "hc-report",
+      title: "Return and report",
+      minutes: 3,
+      why: "The Savior gave His disciples assignments and let them account for their work. The stake presidency and high council use the same pattern. Expect clarity, follow-through, and honest updates.",
+      steps: [
+        "When you commit to something in council, own it and report progress.",
+        "Ask clarifying questions. That is a strength, not a weakness.",
+        "When you delegate to ward leaders, check in regularly. Encourage and support without micromanaging.",
+        "Report bad news early. Say what was done, what you learned, and what you recommend next.",
       ],
-      videos: [
-        { label: "Church home", href: LINKS.churchHome },
+      ourStake: [
+        "Submit your weekly report in the app. It asks for the meetings you attended, the work in your stewardship, and the follow-up you need from the stake presidency.",
+        "The stake presidency replies on the same page.",
+        "In high council meeting, be ready to say how your stewardship helps further the vision of the stake.",
+        "Block 20 minutes on Friday to review your notes from Thursday. Pick one action for the week.",
       ],
-      practice:
-        "Bookmark two Handbook chapters tied to your current organization assignment.",
-      reflectionPrompt: "What advice have I given that I never verified in the Handbook?",
-      required: true,
+      sources: [
+        handbookSection(4, "4.2.5", "Delegate Responsibility and Ensure Accountability"),
+        handbookSection(4, "4.4.5", "Action and Accountability"),
+      ],
+      appLink: { label: "Open Return and Report", href: "/modules/leadership/hc-communication" },
     },
     {
-      id: "hc-f4-protect",
-      phase: "foundation",
-      title: "Protecting Children and Youth (required)",
-      estimatedMinutes: 35,
-      objective: "Complete official Protecting Children training and apply two-deep leadership.",
-      summary:
-        "If you work with children or youth—or sit on councils that oversee those organizations—complete Protecting Children training and renew every three years. Model safeguarding at every stake activity you touch.",
-      handbook: [
-        { label: "Protecting Children page", href: LINKS.protectingChildrenPage },
-        { label: "20. Activities", href: LINKS.hb20 },
+      id: "hc-meetings",
+      title: "Meetings: come prepared",
+      minutes: 3,
+      why: "Council members do most of their work before and after the meeting. Leaders share the matters for discussion in advance so you can come ready to counsel.",
+      steps: [
+        "Read the agenda before you come. You may be asked to discuss a specific item.",
+        "Prepare spiritually. Then take part. Your inspiration can change the direction for good.",
+        "Take your own notes. The clerk keeps minutes, but the Spirit may prompt you with action items of your own.",
+        "When an item seems unrelated to you, ask: Does this apply to me? Does it apply to my assigned ward or organization?",
+        "Do not neglect your own needs and the needs of your family.",
       ],
-      videos: [
-        {
-          label: "Protecting Children online training",
-          href: LINKS.protectingChildrenTraining,
-          description: "Official course; sign in with Church Account (~30 minutes).",
-        },
+      ourStake: [
+        "Your meetings are high council meeting and stake council, plus the stake youth or adult leadership committee if you are assigned. Dates and times are on the Meetings calendar in this app.",
+        "Prayers and the short Handbook training rotate. The agenda shows when it is your turn.",
+        "Watch email, texts, and Living app Circles before meetings.",
+        "Priorities from area training: (1) God, (2) spouse if married, (3) children, (4) providing for family, (5) calling.",
+        "When conflicts stack up, counsel early with the stake presidency.",
       ],
-      practice:
-        "On your next youth-related stake assignment, verify two responsible adults are present and transportation plans avoid improper one-on-one situations.",
-      reflectionPrompt: "What safeguarding gap have I noticed and not raised?",
-      required: true,
+      sources: [
+        handbookSection(29, "29.3.6", "High Council Meeting"),
+        handbookSection(29, "29.3.7", "Stake Council Meeting"),
+        handbookSection(4, "4.4.2", "Preparation for Council Meetings"),
+        handbookSection(4, "4.0", "Introduction"),
+      ],
+      appLink: { label: "Open Meetings", href: "/modules/meetings" },
     },
     {
-      id: "hc-c1-ward",
-      phase: "core",
-      title: "Ward liaison: support, don’t preside",
-      estimatedMinutes: 12,
-      objective: "Strengthen the bishop while respecting his keys.",
-      summary:
-        "Assigned high councilors visit and support wards. The bishop holds keys for the ward. Praise publicly, counsel privately, follow through on stake priorities, and never become a shadow bishopric.",
-      handbook: [
-        { label: "6. Stake Leadership", href: LINKS.hb6 },
-        { label: "7. Bishops and Their Counselors", href: LINKS.hb7 },
+      id: "hc-confidences",
+      title: "Keeping confidences",
+      minutes: 2,
+      why: "You will learn strengths, struggles, and sensitive needs. Bishops and members will only be open with you if you keep confidences.",
+      steps: [
+        "Do not share personal information outside the council unless it is needed to fulfill an assignment from the council leader.",
+        "Keep proposed callings and releases confidential until they are announced.",
+        "Do not share confidential information with anyone, including your spouse, unless the member gives permission. This still applies after you are released.",
+        "Never gossip about ward or member situations.",
       ],
-      videos: [
-        { label: "Effective Ministering (video)", href: LINKS.effectiveMinisteringVideo },
+      ourStake: [
+        "Calling discussions (approved, declined, or not yet sustained) are never casual conversation.",
+        "You may share spiritual experiences with your spouse, but not confidential council or calling information. There is no “pillow talk” exception.",
       ],
-      practice:
-        "Schedule your next bishop touchpoint; ask him, ‘What do you need from the stake this month?’ and write his answer.",
-      reflectionPrompt: "Do my visits feel like inspections or ministry?",
-      required: true,
+      sources: [
+        handbookSection(4, "4.4.6", "Confidentiality"),
+        handbookSection(30, "30.1.4", "Confidentiality"),
+        handbookSection(31, "31.1.4", "Help the Member Feel Comfortable and Safe"),
+      ],
     },
     {
-      id: "hc-c2-stake-council",
-      phase: "core",
-      title: "Participating in stake council",
-      estimatedMinutes: 10,
-      objective: "Come prepared, speak briefly, listen carefully, own assignments.",
-      summary:
-        "Stake council seeks revelation for people. Prepare spiritually, study the agenda, contribute perspectives, avoid dominating, and leave with clear action items you will report.",
-      handbook: [
-        { label: "4. Councils", href: LINKS.hb4 },
-        { label: "29. Meetings", href: LINKS.hb29 },
+      id: "hc-speaking",
+      title: "Speaking in sacrament meeting",
+      minutes: 2,
+      why: "The stake presidency may assign high councilors to represent them by speaking in sacrament meeting. The stake presidency decides how often.",
+      steps: [
+        "Bear testimony of Jesus Christ and teach His gospel using the scriptures.",
+        "Keep to the time you are given. If time is short, testify of Christ, invite one simple act of covenant keeping, and sit down.",
       ],
-      videos: [
-        { label: "Teaching in the Savior’s Way", href: LINKS.teachingSaviorsWay },
+      ourStake: [
+        "Plan on roughly six sacrament talks per year across assigned wards.",
+        "Deliver the assigned topic. Always close by testifying of Christ and His Atonement.",
+        "Smile. Let members get to know you.",
+        "Drop the phrase “dry council” from your vocabulary.",
       ],
-      practice:
-        "Before the next council, write a three-sentence update that includes one name (with appropriate permission) and one ask.",
-      reflectionPrompt: "Do I bring problems without proposed next steps?",
-      required: true,
+      sources: [
+        handbookSection(6, "6.5.1", "Represent the Stake Presidency"),
+        handbookSection(29, "29.2.1.4", "Selecting Speakers"),
+      ],
     },
     {
-      id: "hc-c3-eq",
-      phase: "core",
-      title: "Instructing elders quorum presidencies",
-      estimatedMinutes: 12,
-      objective: "When assigned, teach EQ presidencies from Handbook chapters 1–4 and 8.",
-      summary:
-        "High councilors assigned to elders quorums help new presidencies learn their duties, including Handbook foundations and quorum purpose. Teach simply, follow up, and connect them to the bishopric and stake priorities.",
-      handbook: [
-        { label: "8. Elders Quorum", href: LINKS.hb8 },
-        { label: "1. Work of Salvation and Exaltation", href: LINKS.hb1 },
-        { label: "4. Leadership", href: LINKS.hb4 },
+      id: "hc-extend-calling",
+      title: "Extending a calling",
+      minutes: 4,
+      why: "The stake presidency may authorize you to issue some callings. Receiving a call should be a meaningful spiritual experience for the member. Callings are not extended in a casual manner.",
+      steps: [
+        "Know the calling before you go: its purpose, meetings, and time commitment.",
+        "If the member is married, invite the spouse to be present.",
+        "Explain that the calling has come from the Lord. Give the member time to pray about it if needed.",
+        "Tell the member who will provide training and who to report to.",
+        "If the calling includes working with children or youth, explain that protection training is to be completed within one month of being sustained.",
       ],
-      videos: [
-        { label: "Handbooks and Callings", href: LINKS.handbooksCallings },
+      ourStake: [
+        "Prepare with prayer. Ask the member to open the visit with prayer.",
+        "Begin conversationally: work, children, life. Then explain that the name was discussed and prayed over with the stake presidency and high council.",
+        "Ask if the member will accept and if the spouse will support.",
+        "If they decline, show increased love. Turning down a call is not sin. Seek to understand their concerns.",
+        "Ask them to keep the call confidential until sustained. Close with testimony and prayer.",
+        "Tell the stake clerk when the call is extended, so the sustaining can be prepared.",
       ],
-      practice:
-        "Outline a 20-minute orientation for a new EQ president using chapters 1, 4, and 8.",
-      reflectionPrompt: "Am I training presidencies or only attending their meetings?",
-      required: true,
+      sources: [
+        handbookSection(30, "30.2", "Extending a Calling"),
+        handbookSection(30, "30.8", "Chart of Callings"),
+      ],
     },
     {
-      id: "hc-c4-speak",
-      phase: "core",
-      title: "Speaking and teaching in wards",
-      estimatedMinutes: 10,
-      objective: "Deliver Christ-centered messages that serve the bishop’s local needs.",
-      summary:
-        "Ask for audience, time, and purpose. Teach doctrine plainly from scriptures and living prophets. Invite covenant keeping. Coordinate topics with the bishop so stake messages reinforce ward ministry.",
-      handbook: [
-        { label: "Teaching in the Savior’s Way", href: LINKS.teachingSaviorsWay },
-        { label: "4. Leaders are teachers", href: LINKS.hb4 },
+      id: "hc-release-set-apart",
+      title: "Extending a release and setting apart",
+      minutes: 2,
+      why: "A release is a chance to express gratitude and to acknowledge God’s hand in the member’s service. The member hears it from a leader in person before it is announced.",
+      steps: [
+        "Meet with the member personally before the release is announced publicly.",
+        "Express gratitude. You may invite the member to share what he or she has learned by serving.",
+        "Setting apart generally happens after the member is sustained and before he or she begins serving.",
       ],
-      videos: [
-        { label: "Teaching in the Savior’s Way manual", href: LINKS.teachingSaviorsWay },
-        { label: "Come Follow Me", href: LINKS.comeFollowMe },
+      ourStake: [
+        "Invite the spouse when you schedule the visit. Ask the spouse how the calling affected their home.",
+        "Invite the member to reflect on how the calling strengthened their testimony of the Savior.",
+        "Bear testimony of Christ and His restored gospel. Close with prayer.",
+        "Schedule the setting apart with family present and another priesthood holder to witness.",
+        "Tell the stake clerk again after the member is set apart.",
       ],
-      practice:
-        "For your next talk, text the bishop three possible focuses and accept his preference.",
-      reflectionPrompt: "Do my talks showcase me or the Savior?",
-      required: true,
+      sources: [
+        handbookSection(30, "30.6", "Releasing Members from Callings"),
+        handbookSection(30, "30.4", "Setting Apart Members to Serve in Callings"),
+      ],
     },
     {
-      id: "hc-c5-report",
-      phase: "core",
-      title: "Return and report with integrity",
-      estimatedMinutes: 8,
-      objective: "Give short, honest accounts that enable presidency decisions.",
-      summary:
-        "The Savior asked disciples to report. Good reports include what was done, what was learned, risks, and recommended next steps—without drama or self-promotion.",
-      handbook: [
-        { label: "4. Accounting for assignments", href: LINKS.hb4 },
-        { label: "6. Stake Leadership", href: LINKS.hb6 },
+      id: "hc-stewardship",
+      title: "Your stewardship",
+      minutes: 3,
+      why: "All high councilors serve on the stake council. The stake presidency also gives high councilors other assignments, such as an elders quorum, a stake organization, or missionary work and temple and family history work.",
+      steps: [
+        "Learn the Handbook chapter for the organization you are assigned to. Be a coach, not a critic.",
+        "If you are assigned to an elders quorum, instruct a newly called presidency from Handbook chapters 1–4 and 8. Meet regularly with quorum leaders.",
+        "Work through bishops and organization presidencies, not around them.",
+        "Stake activities should supplement ward activities, not compete with them.",
       ],
-      videos: [
-        { label: "General Conference", href: LINKS.generalConference },
+      ourStake: [
+        "Typically seven high councilors are paired with specific wards. Five carry organization portfolios: elders quorum, missionaries, temple and family history, stake Young Men, and stake Sunday School. Exact assignments follow the stake president.",
+        "A member of the stake presidency oversees each stewardship. Ask him when you are unsure what is expected.",
+        "Good questions to ask early: What is the procedure for suggesting stake callings? What is my role on my assigned ward council, and with the elders quorum president? How do budget approvals and reimbursements work here?",
+        "If you are called to the stake audit committee, complete the training before audits.",
       ],
-      practice:
-        "Write a six-line return-and-report template you will reuse after every major assignment.",
-      reflectionPrompt: "Have I hidden bad news hoping it would resolve itself?",
-      required: true,
+      sources: [
+        handbookSection(6, "6.5.1", "Represent the Stake Presidency"),
+        handbookSection(6, "6.5.2", "Serve on Stake Councils and Committees"),
+        handbookSection(6, "6.5.3", "Serve as Stake Organization Leaders"),
+        handbookChapter(8),
+      ],
     },
     {
-      id: "hc-c6-work",
-      phase: "core",
-      title: "Missionary, temple, and youth assignments",
-      estimatedMinutes: 10,
-      objective: "Execute stake assignments that gather Israel without bypassing wards.",
-      summary:
-        "Whether you oversee missionary, temple/family history, or youth efforts, work through bishops and organization presidencies. Success is people progressing on the covenant path.",
-      handbook: [
-        { label: "23. Missionary work", href: LINKS.hb23 },
-        { label: "25. Temple and family history", href: LINKS.hb25 },
-        { label: "21. Ministering", href: LINKS.hb21 },
+      id: "hc-protect",
+      title: "Protect children and youth",
+      minutes: 3,
+      why: "The Church’s position is that abuse cannot be tolerated in any form. Stake council members are to complete children and youth protection training.",
+      steps: [
+        "Complete the training within one month of being sustained. Repeat it every three years. It takes about 30 minutes online.",
+        "At least two adults must be present at all Church activities attended by children and youth.",
+        "If you become aware of abuse, report it to civil authorities and counsel with the bishop.",
+        "If a member confides in you, listen with love. Do not promise secrecy that the law or the Handbook cannot support. Help the person reach the bishop or stake president right away.",
       ],
-      videos: [
-        { label: "Effective Ministering (video)", href: LINKS.effectiveMinisteringVideo },
-        { label: "Media Library", href: LINKS.mediaLibrary },
+      sources: [
+        handbookSection(38, "38.6.2", "Abuse"),
+        handbookSection(38, "38.6.2.6", "Stake and Ward Councils"),
+        handbookSection(20, "20.7.1", "Adult Supervision"),
+        PROTECTING_CHILDREN_TRAINING,
+        LIFE_HELP_ABUSE,
       ],
-      practice:
-        "Identify one ward that needs quiet help in your assignment area and one concrete offer you will make to the bishop.",
-      reflectionPrompt: "Am I creating stake events that crowd out ward ministering?",
-      required: true,
-    },
-    {
-      id: "hc-a1-tension",
-      phase: "application",
-      title: "Scenario: disagreement with a bishop",
-      estimatedMinutes: 8,
-      objective: "Stay unified with the stake presidency when ward and stake views differ.",
-      summary:
-        "If you and a bishop disagree, do not lobby members. Counsel privately, involve the stake presidency when needed, and support the decision that keys authorize.",
-      handbook: [
-        { label: "6. Stake Leadership", href: LINKS.hb6 },
-        { label: "4. Unity", href: LINKS.hb4 },
-      ],
-      videos: [
-        { label: "General Conference", href: LINKS.generalConference },
-      ],
-      practice:
-        "Script a respectful private conversation opener when you believe a ward pattern conflicts with Handbook direction.",
-      reflectionPrompt: "Do I ever triangulate by talking to counselors before the bishop?",
-      required: true,
-    },
-    {
-      id: "hc-a2-sensitive",
-      phase: "application",
-      title: "Scenario: a member shares a crisis with you",
-      estimatedMinutes: 10,
-      objective: "Respond with compassion and correct escalation paths.",
-      summary:
-        "Listen with love. Do not promise secrecy that the law or Handbook cannot support. For abuse or danger, help the person engage the bishop/stake president and proper reporting pathways immediately.",
-      handbook: [
-        { label: "Abuse guidelines", href: LINKS.abuseIntro },
-        { label: "31. Interviews and Counseling", href: LINKS.hb31 },
-      ],
-      videos: [
-        { label: "Protecting Children page", href: LINKS.protectingChildrenPage },
-        { label: "abuse.ChurchofJesusChrist.org", href: LINKS.abuseHelp },
-      ],
-      practice:
-        "Write the exact sentence you will use to involve the bishop without abandoning the member.",
-      reflectionPrompt: "Am I prepared emotionally to stay calm in a disclosure?",
-      required: true,
-    },
-    {
-      id: "hc-a3-speak-short",
-      phase: "application",
-      title: "Scenario: sacrament meeting with 8 minutes left",
-      estimatedMinutes: 6,
-      objective: "Adapt teaching when time collapses without forcing a full talk.",
-      summary:
-        "Spirit-led teachers can testify of Christ, invite one simple act of covenant keeping, and sit down. Length is not holiness.",
-      handbook: [
-        { label: "Teaching in the Savior’s Way", href: LINKS.teachingSaviorsWay },
-      ],
-      videos: [
-        { label: "Come Follow Me", href: LINKS.comeFollowMe },
-      ],
-      practice:
-        "Prepare a 3-minute ‘emergency testimony outline’ you can use anytime.",
-      reflectionPrompt: "Do I pad talks when the Spirit says stop?",
-      required: false,
-    },
-    {
-      id: "hc-m1-habits",
-      phase: "mastery",
-      title: "Weekly rhythm of a faithful high councilor",
-      estimatedMinutes: 8,
-      objective: "Install sustainable weekly habits for prayer, study, and assignment work.",
-      summary:
-        "Consistency beats intensity. A simple weekly rhythm—personal study, assignment touchpoints, and family time—keeps you useful for years.",
-      handbook: [
-        { label: "4. Spiritual preparation", href: LINKS.hb4 },
-        { label: "Come Follow Me", href: LINKS.comeFollowMe },
-      ],
-      videos: [
-        { label: "General Conference", href: LINKS.generalConference },
-      ],
-      practice:
-        "Block two recurring calendar holds: personal Handbook/scripture study and ward liaison time.",
-      reflectionPrompt: "What habit, if done for a year, would most bless my assigned wards?",
-      required: true,
-    },
-    {
-      id: "hc-m2-unity",
-      phase: "mastery",
-      title: "Loyalty and unity with the stake presidency",
-      estimatedMinutes: 8,
-      objective: "Defend unity publicly and counsel candidly in private channels.",
-      summary:
-        "High councilors strengthen the presidency’s hands. Ask clarifying questions privately; speak as one voice publicly after decisions are made.",
-      handbook: [
-        { label: "6. Stake Leadership", href: LINKS.hb6 },
-        { label: "4. Councils", href: LINKS.hb4 },
-      ],
-      videos: [
-        { label: "Effective Ministering (video)", href: LINKS.effectiveMinisteringVideo },
-      ],
-      practice:
-        "Identify one decision you will champion publicly this month even if you argued another view in council.",
-      reflectionPrompt: "Have my side conversations weakened stake unity?",
-      required: true,
-    },
-    {
-      id: "hc-m3-deepen",
-      phase: "mastery",
-      title: "Optional deep dive: organization you oversee",
-      estimatedMinutes: 20,
-      objective: "Master the Handbook chapter for your assigned organization.",
-      summary:
-        "Whether Primary, Young Women, Sunday School, or another assignment, become the stake’s most helpful student of that chapter—and a coach, not a critic.",
-      handbook: [
-        { label: "General Handbook (find your chapter)", href: LINKS.handbook },
-        { label: "Handbooks and Callings", href: LINKS.handbooksCallings },
-      ],
-      videos: [
-        { label: "Media Library", href: LINKS.mediaLibrary },
-      ],
-      practice:
-        "Teach a 10-minute orientation to the organization presidency using only Handbook language.",
-      reflectionPrompt: "What local tradition in this organization needs Handbook correction?",
-      required: false,
     },
   ],
 }

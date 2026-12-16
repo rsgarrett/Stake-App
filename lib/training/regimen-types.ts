@@ -1,119 +1,91 @@
 /**
- * Role training regimen model.
+ * Shapes for the role training tracks (stake presidency, high council, bishopric).
  *
- * Design draws on historically effective patterns:
- * - Microlearning (one objective per lesson)
- * - Spaced phases (foundation → core → application → mastery)
- * - Decision / practice prompts (active retrieval > passive reading)
- * - Completion tracking for accountability (not a substitute for Spirit-led mentoring)
+ * A track is a short list of lessons. Every lesson answers three questions:
+ *   1. Why does this matter?
+ *   2. What do I do?
+ *   3. Where is it in the General Handbook?
  *
- * Content is anchored to the current General Handbook and public
- * churchofjesuschrist.org resources. Not a substitute for the Handbook,
- * area direction, or personal counsel from priesthood leaders.
+ * Lessons point to the Handbook instead of restating it. What the Handbook
+ * cannot tell a new leader (how this stake does things) goes in `ourStake`.
  */
 
+/** Matches the values allowed in `role_training_progress.curriculum_key`. */
 export type CurriculumKey = "stake_presidency" | "high_council" | "bishopric"
 
-export type TrainingPhase = "foundation" | "core" | "application" | "mastery"
-
+/** A link to ChurchofJesusChrist.org (opened through ChurchWebLink). */
 export type ResourceLink = {
   label: string
   href: string
-  description?: string
+}
+
+/** A link to a screen inside this app. */
+export type AppLink = {
+  label: string
+  href: string
 }
 
 export type TrainingLesson = {
+  /** Never change an id after people have started checking lessons off. */
   id: string
-  phase: TrainingPhase
   title: string
-  /** Typical completion time for busy leaders */
-  estimatedMinutes: number
-  /** Single learning objective */
-  objective: string
-  summary: string
-  handbook: ResourceLink[]
-  videos: ResourceLink[]
-  /** Decision / application rehearsal */
-  practice: string
-  /** Optional reflection prompt saved with completion */
-  reflectionPrompt?: string
-  required: boolean
+  /** Rough reading time. */
+  minutes: number
+  /** Why it matters. One or two sentences. */
+  why: string
+  /** What to do. Short actions. */
+  steps: string[]
+  /** How this stake does it. Local practice, not Handbook policy. */
+  ourStake?: string[]
+  /** Where it is in the Handbook (or another official Church page). */
+  sources: ResourceLink[]
+  /** The screen in this app where the work is done. */
+  appLink?: AppLink
 }
 
 export type RoleCurriculum = {
   key: CurriculumKey
+  /** Page address: /modules/training/<slug> */
+  slug: string
   title: string
   shortTitle: string
   audience: string
   intro: string
-  disclaimer: string
-  /** Shown once — why this regimen is structured this way */
-  designNotes: string[]
   lessons: TrainingLesson[]
-  officialResources: ResourceLink[]
-  /** Suggested spacing for reinforcement */
-  cadence: {
-    first14Days: string
-    first90Days: string
-    ongoing: string
+}
+
+export function curriculumHref(curriculum: RoleCurriculum): string {
+  return `/modules/training/${curriculum.slug}`
+}
+
+export function curriculumMinutes(curriculum: RoleCurriculum): number {
+  return curriculum.lessons.reduce((sum, lesson) => sum + lesson.minutes, 0)
+}
+
+export type ProgressCount = {
+  total: number
+  done: number
+  percent: number
+  complete: boolean
+}
+
+export function countProgress(ids: string[], completedIds: ReadonlySet<string>): ProgressCount {
+  const total = ids.length
+  const done = ids.filter((id) => completedIds.has(id)).length
+  return {
+    total,
+    done,
+    percent: total ? Math.round((done / total) * 100) : 0,
+    complete: total > 0 && done === total,
   }
-}
-
-export const PHASE_META: Record<
-  TrainingPhase,
-  { label: string; order: number; blurb: string }
-> = {
-  foundation: {
-    label: "Foundation",
-    order: 1,
-    blurb: "Identity, keys, covenants, and how to learn from the Handbook.",
-  },
-  core: {
-    label: "Core duties",
-    order: 2,
-    blurb: "The recurring work of your calling — councils, people, and priorities.",
-  },
-  application: {
-    label: "Application",
-    order: 3,
-    blurb: "Rehearse high-stakes moments before they arrive.",
-  },
-  mastery: {
-    label: "Ongoing mastery",
-    order: 4,
-    blurb: "Quarterly habits that keep skill and Spirit sharp.",
-  },
-}
-
-export function lessonsByPhase(curriculum: RoleCurriculum) {
-  const phases: TrainingPhase[] = ["foundation", "core", "application", "mastery"]
-  return phases.map((phase) => ({
-    phase,
-    meta: PHASE_META[phase],
-    lessons: curriculum.lessons.filter((l) => l.phase === phase),
-  }))
 }
 
 export function curriculumProgress(
   curriculum: RoleCurriculum,
-  completedIds: Set<string>
-) {
-  const required = curriculum.lessons.filter((l) => l.required)
-  const optional = curriculum.lessons.filter((l) => !l.required)
-  const requiredDone = required.filter((l) => completedIds.has(l.id)).length
-  const optionalDone = optional.filter((l) => completedIds.has(l.id)).length
-  const totalDone = curriculum.lessons.filter((l) => completedIds.has(l.id)).length
-  const requiredComplete = required.length > 0 && requiredDone === required.length
-  return {
-    total: curriculum.lessons.length,
-    totalDone,
-    required: required.length,
-    requiredDone,
-    optional: optional.length,
-    optionalDone,
-    requiredComplete,
-    percent: curriculum.lessons.length
-      ? Math.round((totalDone / curriculum.lessons.length) * 100)
-      : 0,
-  }
+  completedIds: ReadonlySet<string>
+): ProgressCount {
+  return countProgress(
+    curriculum.lessons.map((lesson) => lesson.id),
+    completedIds
+  )
 }

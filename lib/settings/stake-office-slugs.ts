@@ -75,7 +75,7 @@ export function appRoleForOffice(slug: StakeOfficeSlug): UserRole {
 
 /** Short description of what the app allows for that role (high level). */
 export const ROLE_CAPABILITY_SUMMARY: Record<UserRole, string> = {
-  stake_president: "Full stake leadership access; can manage meetings, callings, welfare where policy allows, conferences, and roster.",
+  stake_president: "Full stake leadership access; can manage meetings, callings, conferences, and roster.",
   counselor: "Stake leadership access with presidency; can manage meetings, callings, and most stake modules per RLS.",
   clerk: "Stake clerk access; can manage meetings, callings, records, and training content per RLS.",
   assistant_clerk: "Assistant clerk access; same elevated stake tools as clerk in this app (meetings, callings, etc.).",

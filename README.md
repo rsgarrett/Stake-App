@@ -4,17 +4,17 @@ A comprehensive stake management application built with Next.js, Supabase, and T
 
 ## Features
 
-- **Leadership Management**: Track callings, leadership positions, and training records
-- **Meetings & Conferences**: Schedule meetings, manage agendas, and plan stake conferences
-- **Welfare & Self-Reliance**: Track welfare cases and self-reliance programs
-- **Missionary Work**: Manage missionary applications and track missionary efforts
-- **Temple & Family History**: Track temple attendance and family history activities
-- **Youth Programs**: Oversee youth programs and track priesthood advancements
-- **Communication**: Send announcements and secure messaging
-- **Training & Resources**: Access training materials and handbook sections
-- **Calendar & Scheduling**: Unified calendar with conflict detection
-- **Interviews**: Schedule and manage interviews
-- **Conferences & Special Events**: Plan and coordinate special events
+- **My Week**: Each leader's home screen — upcoming meetings, their parts, open assignments, and what is waiting on them
+- **Meetings**: Agendas that are edited together live, with reports and calendar read before council meetings
+- **Assignments**: One list of assignments across every meeting, carried forward until done
+- **Callings**: Calling tracker from recommendation to LCR entry, with a Sunday business sheet for each ward
+- **Conferences**: Stake conference programs, planning checklist, and print/Word export
+- **Interviews**: Scheduling (who, when, what kind — no notes), who is due, and self-booking
+- **Training**: Role-based training and a getting-started tour of the app
+- **Communication**: High council Return and Report
+- **Email reminders**: Optional daily job that emails agendas and open assignments (see `lib/reminders/config.ts`)
+
+Member-confidential information (welfare, interview notes, membership matters) is deliberately not stored here; it belongs in Church systems.
 
 ## Tech Stack
 
@@ -86,7 +86,7 @@ stake-app/
 ## Security
 
 - Row Level Security (RLS) policies protect all data
-- Sensitive data is encrypted at rest
+- Member-confidential information (welfare, interview notes) is not stored in the app
 - Role-based access control
 - Audit logging for all data modifications
 
