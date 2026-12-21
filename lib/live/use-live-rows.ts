@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from "react"
 import type { Dispatch, SetStateAction } from "react"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { createClient } from "@/lib/supabase/client"
+import { ensureRealtimeAuth } from "@/lib/supabase/realtime-auth"
 import { liveValuesEqual, normalizeLiveValue } from "@/lib/live/values"
 import { useLiveResume } from "@/lib/live/use-live-resume"
 
@@ -112,9 +113,7 @@ export function useLiveRows<T extends { id: string }>(options: {
         : undefined
 
     ;(async () => {
-      const { data } = await sb.auth.getSession()
-      const token = data.session?.access_token
-      if (token) await sb.realtime.setAuth(token)
+      await ensureRealtimeAuth(sb)
       if (cancelled) return
       channel = sb
         .channel(`live-rows:${table}:${eqKey}:${Math.random().toString(36).slice(2, 8)}`)

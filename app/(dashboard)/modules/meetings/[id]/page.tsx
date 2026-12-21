@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
+import { ensureRealtimeAuth } from "@/lib/supabase/realtime-auth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { AutosaveBadge } from "@/components/ui/autosave-badge"
@@ -675,11 +676,8 @@ function MeetingDetailPageInner() {
       setLiveStatus("connecting")
       // Realtime websocket needs the JWT explicitly — otherwise RLS silently
       // drops postgres_changes events even when REST queries work.
+      await ensureRealtimeAuth(sb)
       const { data: sessionData } = await sb.auth.getSession()
-      const token = sessionData.session?.access_token
-      if (token) {
-        await sb.realtime.setAuth(token)
-      }
       if (cancelled) return
 
       const presenceKey =
@@ -755,25 +753,20 @@ function MeetingDetailPageInner() {
 
     const onAuth = (event: string) => {
       if (event === "TOKEN_REFRESHED" || event === "SIGNED_IN") {
-        void sb.auth.getSession().then(({ data }) => {
-          if (data.session?.access_token) void sb.realtime.setAuth(data.session.access_token)
-        })
+        void ensureRealtimeAuth(sb)
       }
     }
     const { data: authSub } = sb.auth.onAuthStateChange(onAuth)
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        void sb.auth.getSession().then(({ data }) => {
-          if (data.session?.access_token) void sb.realtime.setAuth(data.session.access_token)
-        })
+        void ensureRealtimeAuth(sb)
         void trackPresence()
         pollAll()
       }
     }
     const onOnline = () => {
-      void sb.auth.getSession().then(async ({ data }) => {
-        if (data.session?.access_token) await sb.realtime.setAuth(data.session.access_token)
+      void ensureRealtimeAuth(sb).then(() => {
         pollAll()
         void trackPresence()
       })
@@ -1974,11 +1967,11 @@ function MeetingDetailPageInner() {
         >
           {/* Header row */}
           <div className="flex items-center px-3 py-2.5 gap-2">
-            <div className="flex flex-col">
-              <button type="button" onClick={() => moveAgendaItem(group, idx, "up")} disabled={idx === 0} className="text-gray-400 hover:text-gray-600 disabled:opacity-20 p-0.5">
+            <div className="flex flex-row sm:flex-col">
+              <button type="button" onClick={() => moveAgendaItem(group, idx, "up")} disabled={idx === 0} className="tap-target inline-flex items-center justify-center text-gray-400 hover:text-gray-600 disabled:opacity-20 p-0.5" aria-label="Move agenda item up">
                 <ChevronUp className="h-3.5 w-3.5" />
               </button>
-              <button type="button" onClick={() => moveAgendaItem(group, idx, "down")} disabled={idx === group.length - 1} className="text-gray-400 hover:text-gray-600 disabled:opacity-20 p-0.5">
+              <button type="button" onClick={() => moveAgendaItem(group, idx, "down")} disabled={idx === group.length - 1} className="tap-target inline-flex items-center justify-center text-gray-400 hover:text-gray-600 disabled:opacity-20 p-0.5" aria-label="Move agenda item down">
                 <ChevronDown className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -1996,7 +1989,7 @@ function MeetingDetailPageInner() {
                   <Clock className="h-3 w-3 mr-0.5" />{item.duration_minutes}m
                 </span>
               )}
-              <button type="button" onClick={() => deleteAgendaItem(item.id)} className="text-gray-300 hover:text-red-500 p-0.5 transition-colors">
+              <button type="button" onClick={() => deleteAgendaItem(item.id)} className="tap-target inline-flex items-center justify-center text-gray-300 hover:text-red-500 p-0.5 transition-colors" aria-label="Delete agenda item">
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -2079,7 +2072,7 @@ function MeetingDetailPageInner() {
             />
             <button
               onClick={() => removeCalendarRow(item, ri)}
-              className="text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 flex justify-end sm:justify-center p-1.5"
+              className="tap-target text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 inline-flex items-center justify-end sm:justify-center p-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -2125,7 +2118,7 @@ function MeetingDetailPageInner() {
             </select>
             <button
               onClick={() => removeActionRow(item, ri)}
-              className="text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 flex justify-end sm:justify-center p-1.5"
+              className="tap-target text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 inline-flex items-center justify-end sm:justify-center p-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -2163,7 +2156,7 @@ function MeetingDetailPageInner() {
             />
             <button
               onClick={() => removeSubmissionRow(item, ri)}
-              className="text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 flex justify-end sm:justify-center p-1.5"
+              className="tap-target text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 inline-flex items-center justify-end sm:justify-center p-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -2193,7 +2186,7 @@ function MeetingDetailPageInner() {
             />
             <button
               onClick={() => removeSubItem(item, li)}
-              className="text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity p-1.5"
+              className="tap-target inline-flex items-center justify-center text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity p-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -2501,7 +2494,7 @@ function MeetingDetailPageInner() {
                     <button
                       type="button"
                       onClick={() => removeVisitName(i)}
-                      className="text-gray-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all p-1.5"
+                      className="tap-target inline-flex items-center justify-center text-gray-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all p-1.5"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -2625,7 +2618,7 @@ function MeetingDetailPageInner() {
                         <button
                           type="button"
                           onClick={() => removeVisitName(i)}
-                          className="text-gray-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all p-1.5"
+                          className="tap-target inline-flex items-center justify-center text-gray-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all p-1.5"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

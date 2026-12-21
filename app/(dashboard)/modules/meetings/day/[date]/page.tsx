@@ -240,7 +240,7 @@ export default function DayViewPage() {
       <div className="mb-6">
         <Link
           href="/modules/meetings"
-          className="inline-flex items-center text-sm text-gray-500 hover:text-gray-700 mb-3"
+          className="tap-target inline-flex items-center text-sm text-gray-500 hover:text-gray-700 mb-3"
         >
           <ArrowLeft className="h-4 w-4 mr-1" />
           Back to Calendar
@@ -248,7 +248,7 @@ export default function DayViewPage() {
 
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3">
-            <Button variant="outline" size="sm" disabled={navigating} onClick={() => navigateToNextScheduledDay("prev")}>
+            <Button variant="outline" size="sm" className="tap-target" disabled={navigating} onClick={() => navigateToNextScheduledDay("prev")} aria-label="Previous scheduled day">
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <div>
@@ -257,7 +257,7 @@ export default function DayViewPage() {
                 {totalItems === 0 ? "Nothing scheduled" : `${totalItems} item${totalItems !== 1 ? "s" : ""} scheduled`}
               </p>
             </div>
-            <Button variant="outline" size="sm" disabled={navigating} onClick={() => navigateToNextScheduledDay("next")}>
+            <Button variant="outline" size="sm" className="tap-target" disabled={navigating} onClick={() => navigateToNextScheduledDay("next")} aria-label="Next scheduled day">
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
@@ -278,7 +278,7 @@ export default function DayViewPage() {
           <CardContent className="py-16 text-center">
             <Calendar className="h-12 w-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-500 text-lg">No meetings or interviews scheduled</p>
-            <p className="text-gray-400 text-sm mt-1">Click "Add" to schedule something for this day</p>
+            <p className="text-gray-400 text-sm mt-1">Click &quot;Add&quot; to schedule something for this day</p>
           </CardContent>
         </Card>
       ) : (
@@ -371,7 +371,7 @@ export default function DayViewPage() {
                               Participants
                             </span>
                             <button
-                              className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
+                              className="tap-target inline-flex items-center text-xs text-indigo-600 hover:text-indigo-800 font-medium"
                               onClick={() => {
                                 setShowAddParticipant(showAddParticipant === meeting.id ? null : meeting.id)
                                 setNewParticipant("")
@@ -408,7 +408,7 @@ export default function DayViewPage() {
                                   <UserCircle className="h-3 w-3 mr-1 text-gray-400" />
                                   {p}
                                   <button
-                                    className="ml-1 -my-2 inline-flex min-h-[32px] min-w-[32px] items-center justify-center p-1 text-gray-400 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                                    className="tap-target ml-1 -my-2 inline-flex min-h-[32px] min-w-[32px] items-center justify-center p-1 text-gray-400 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                                     onClick={() => removeParticipant(meeting.id, p)}
                                     title="Remove"
                                     aria-label={`Remove ${p}`}

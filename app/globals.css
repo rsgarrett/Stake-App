@@ -60,18 +60,17 @@
   /*
    * Mobile-first input sizing.
    *
-   * iOS Safari aggressively zooms the viewport when the user focuses an
-   * input whose computed font-size is below 16px, which makes the rest of
-   * our UI un-tappable until they manually zoom back out. We force a
-   * minimum 16px font on form controls at <=640px (Tailwind's sm
-   * breakpoint) and let the design system override above that width via
-   * Tailwind utilities.
+   * iOS Safari zooms the viewport when a focused input, select, or textarea
+   * has a computed font-size below 16px. Tailwind utilities such as `text-sm`
+   * live in a later cascade layer than this base rule, so a plain 16px
+   * declaration loses. `!important` keeps form controls at 16px on phones
+   * and other coarse pointers without changing desktop sizing.
    */
-  @media (max-width: 640px) {
-    input:not([type="checkbox"]):not([type="radio"]),
+  @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="file"]),
     select,
     textarea {
-      font-size: 16px;
+      font-size: 16px !important;
     }
   }
 
@@ -94,11 +93,18 @@
   /*
    * Generous tap target — 44px is the iOS HIG recommendation. Apply with
    * `tap-target` to small icon buttons that are otherwise ~16-24px.
+   * Desktop mouse layouts stay compact; the 44px hit area is for phones
+   * and other coarse pointers.
    */
   .tap-target {
-    min-height: 44px;
-    min-width: 44px;
     touch-action: manipulation;
+  }
+
+  @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
+    .tap-target {
+      min-height: 44px;
+      min-width: 44px;
+    }
   }
 }
 

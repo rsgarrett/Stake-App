@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { ensureRealtimeAuth } from "@/lib/supabase/realtime-auth"
 import { useLiveResume } from "@/lib/live/use-live-resume"
 
 /**
@@ -37,8 +38,7 @@ export function useLiveRefresh(options: {
     const poll = setInterval(run, pollMs)
     let channel: ReturnType<typeof sb.channel> | null = null
     ;(async () => {
-      const { data } = await sb.auth.getSession()
-      if (data.session?.access_token) await sb.realtime.setAuth(data.session.access_token)
+      await ensureRealtimeAuth(sb)
       if (cancelled) return
       let ch = sb.channel(`live-refresh:${tablesKey}:${Math.random().toString(36).slice(2, 8)}`)
       for (const table of tablesKey.split(",")) {

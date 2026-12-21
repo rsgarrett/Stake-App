@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { ensureRealtimeAuth } from "@/lib/supabase/realtime-auth"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Bell, LogOut, Menu, MessageSquare } from "lucide-react"
@@ -16,27 +17,36 @@ export function Header({ onMenuToggle }: { onMenuToggle?: () => void }) {
   useEffect(() => {
     loadUnreadCounts()
 
-    const notifChannel = supabase
-      .channel("header_notifications")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "calling_notifications" },
-        () => { loadUnreadCounts() }
-      )
-      .subscribe()
+    let cancelled = false
+    let notifChannel: ReturnType<typeof supabase.channel> | null = null
+    let msgChannel: ReturnType<typeof supabase.channel> | null = null
 
-    const msgChannel = supabase
-      .channel("header_messages")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "messages" },
-        () => { loadUnreadCounts() }
-      )
-      .subscribe()
+    ;(async () => {
+      await ensureRealtimeAuth(supabase)
+      if (cancelled) return
+      notifChannel = supabase
+        .channel("header_notifications")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "calling_notifications" },
+          () => { loadUnreadCounts() }
+        )
+        .subscribe()
+
+      msgChannel = supabase
+        .channel("header_messages")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "messages" },
+          () => { loadUnreadCounts() }
+        )
+        .subscribe()
+    })()
 
     return () => {
-      supabase.removeChannel(notifChannel)
-      supabase.removeChannel(msgChannel)
+      cancelled = true
+      if (notifChannel) supabase.removeChannel(notifChannel)
+      if (msgChannel) supabase.removeChannel(msgChannel)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

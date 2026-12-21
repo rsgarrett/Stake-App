@@ -1,37 +1,22 @@
-// Service Worker for PWA offline functionality
-const CACHE_NAME = "stake-app-v1"
-const urlsToCache = [
-  "/",
-  "/modules/leadership",
-  "/manifest.json",
-]
+// Intentionally unused. The app does not register a service worker.
+//
+// An earlier draft cached "/" and a few module URLs, which could serve a stale
+// shell after deploys. If a browser still has that worker installed, this
+// replacement clears those caches and unregisters itself.
+//
+// Do not call navigator.serviceWorker.register("/sw.js") unless offline
+// support is implemented and kept in sync with the Next.js app shell.
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(urlsToCache)
-    })
-  )
-})
-
-self.addEventListener("fetch", (event) => {
-  event.respondWith(
-    caches.match(event.request).then((response) => {
-      return response || fetch(event.request)
-    })
-  )
+  event.waitUntil(self.skipWaiting())
 })
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
-            return caches.delete(cacheName)
-          }
-        })
-      )
-    })
+    (async () => {
+      const cacheNames = await caches.keys()
+      await Promise.all(cacheNames.map((cacheName) => caches.delete(cacheName)))
+      await self.registration.unregister()
+    })()
   )
 })

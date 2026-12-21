@@ -5,6 +5,7 @@ import * as Y from "yjs"
 import { SupabaseProvider } from "@supabase-labs/y-supabase"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { decodeYUpdate, encodeYUpdate } from "@/lib/collab/y-update-codec"
+import { ensureRealtimeAuth } from "@/lib/supabase/realtime-auth"
 
 export type CollabStatus = "connecting" | "synced" | "live" | "error"
 
@@ -89,10 +90,18 @@ export function useSupabaseYDoc(options: {
 
     ;(async () => {
       const sb = supabaseRef.current
-      const { data } = await sb.auth.getSession()
-      const token = data.session?.access_token
-      if (token) await sb.realtime.setAuth(token)
+      // Wait for the restored cookie session and push that JWT into Realtime
+      // before Yjs joins the channel. supabase-js 2.105 skips setAuth on
+      // INITIAL_SESSION, so broadcasting too early hits REST with the anon
+      // key and Realtime answers 401.
+      const token = await ensureRealtimeAuth(sb)
       if (cancelled) {
+        ydoc.destroy()
+        return
+      }
+      if (!token) {
+        setStatus("error")
+        markReady()
         ydoc.destroy()
         return
       }
@@ -177,10 +186,9 @@ export function useSupabaseYDoc(options: {
       }
       resumeLive = () => {
         if (cancelled) return
-        void supabaseRef.current.auth.getSession().then(({ data }) => {
-          if (data.session?.access_token) void supabaseRef.current.realtime.setAuth(data.session.access_token)
+        void ensureRealtimeAuth(supabaseRef.current).then(() => {
+          void pullSnapshot()
         })
-        void pullSnapshot()
       }
       void pullSnapshot()
       snapshotPoll = setInterval(() => {
@@ -200,6 +208,15 @@ export function useSupabaseYDoc(options: {
 
       // Fallback when Broadcast frames are dropped: applying the persisted
       // snapshot still updates every other open agenda within ~400ms.
+      await ensureRealtimeAuth(sb)
+      if (cancelled) {
+        clearInterval(snapshotPoll)
+        snapshotPoll = null
+        providerInstance.destroy()
+        providerRef.current = null
+        ydoc.destroy()
+        return
+      }
       persistChannel = sb
         .channel(`yjs-persist-${room}`)
         .on(

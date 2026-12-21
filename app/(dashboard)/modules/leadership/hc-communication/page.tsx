@@ -498,7 +498,7 @@ export default function HCCommunicationPage() {
                             <p className="text-sm text-gray-800 whitespace-pre-wrap">{resp.response_text}</p>
                           </div>
                           {canManage ? (
-                            <button onClick={() => deleteResponse(resp.id)} className="text-red-300 hover:text-red-500 ml-2 p-1">
+                            <button onClick={() => deleteResponse(resp.id)} className="tap-target inline-flex items-center justify-center text-red-300 hover:text-red-500 ml-2 p-1" aria-label="Delete response">
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           ) : null}
@@ -549,7 +549,7 @@ export default function HCCommunicationPage() {
     <div className="p-4 sm:p-6 max-w-6xl mx-auto">
       <Link
         href={hcOnly ? "/modules/communication" : "/modules/leadership"}
-        className="text-sm text-indigo-600 hover:text-indigo-800 flex items-center mb-4"
+        className="tap-target text-sm text-indigo-600 hover:text-indigo-800 inline-flex items-center mb-4"
       >
         <ArrowLeft className="h-4 w-4 mr-1" /> {hcOnly ? "Back to Communication" : "Back to Leadership"}
       </Link>
