@@ -438,7 +438,7 @@ export function MeetingAgenda({ config, initialDate }: { config: AgendaConfig; i
         <AgendaPager previous={pagerPrevious} next={pagerNext} className="mt-4">
           <Button variant="outline" size="sm" onClick={() => void loadAgenda(getNextDate())}>Today</Button>
           {allKnownDates.length > 0 && (
-            <select className="min-h-[36px] text-sm border rounded-md px-2 py-1 text-gray-700 bg-white max-w-[12rem]" value={date} onChange={(e) => void loadAgenda(e.target.value)}>
+            <select className="min-h-[44px] sm:min-h-[36px] text-sm border rounded-md px-2 py-1 text-gray-700 bg-white max-w-[12rem]" value={date} onChange={(e) => void loadAgenda(e.target.value)}>
               {!allKnownDates.includes(date) && (
                 <option value={date}>
                   {formatShortDate(date)} {englishMenuTitleCase("(new)")}
@@ -686,7 +686,7 @@ export function MeetingAgenda({ config, initialDate }: { config: AgendaConfig; i
         <div className="flex justify-between items-center pt-4 border-t">
           <div className="flex items-center gap-2">
             <label className="text-sm text-gray-500">Status:</label>
-            <select value={statusValue} onChange={(e) => live.setMeta("status", e.target.value)} className="text-sm border rounded-md px-2 py-1 text-gray-700">
+            <select value={statusValue} onChange={(e) => live.setMeta("status", e.target.value)} className="min-h-[44px] sm:min-h-0 text-sm border rounded-md px-2 py-1 text-gray-700">
               <option value="upcoming">{englishMenuTitleCase("Upcoming")}</option>
               <option value="in_progress">{englishMenuTitleCase("In Progress")}</option>
               <option value="completed">{englishMenuTitleCase("Completed")}</option>

@@ -33,15 +33,6 @@ export const meetingSchema = z.object({
   stake_id: z.string().uuid(),
 })
 
-// Welfare case schemas
-export const welfareCaseSchema = z.object({
-  case_number: z.string().min(1),
-  stake_id: z.string().uuid(),
-  ward_id: z.string().uuid().optional(),
-  status: z.enum(["open", "closed", "pending"]),
-  case_notes: z.string().optional(),
-})
-
 // Missionary application schemas
 export const missionaryApplicationSchema = z.object({
   applicant_name: z.string().min(1),

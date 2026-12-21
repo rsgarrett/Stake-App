@@ -506,7 +506,7 @@ function SPMeetingAgendaContent() {
                   />
                   <button
                     onClick={() => live.removeRow("calendar", row.id)}
-                    className="text-red-400 hover:text-red-600 col-span-2 sm:col-span-1 flex justify-end sm:justify-center p-1.5"
+                    className="tap-target text-red-400 hover:text-red-600 col-span-2 sm:col-span-1 inline-flex items-center justify-end sm:justify-center p-1.5"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -663,7 +663,7 @@ function SPMeetingAgendaContent() {
                         <div className="flex items-end">
                           <button
                             onClick={() => live.removeRow("gods_work", row.id)}
-                            className="text-red-400 hover:text-red-600 p-2"
+                            className="tap-target inline-flex items-center justify-center text-red-400 hover:text-red-600 p-2"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>

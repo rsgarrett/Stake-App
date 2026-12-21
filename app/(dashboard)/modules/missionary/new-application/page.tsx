@@ -63,7 +63,7 @@ export default function NewApplicationPage() {
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>Application Details</CardTitle>
-          <CardDescription>This will start the application in the pipeline at "Pending" status</CardDescription>
+          <CardDescription>This will start the application in the pipeline at &quot;Pending&quot; status</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">

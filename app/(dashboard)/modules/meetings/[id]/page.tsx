@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
+import { ensureRealtimeAuth } from "@/lib/supabase/realtime-auth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { AutosaveBadge } from "@/components/ui/autosave-badge"
@@ -16,8 +17,15 @@ import {
 } from "lucide-react"
 import {
   getFieldTypeForTitle, getSubItemPlaceholder, getTemplateForMeetingType,
+  isCouncilMeetingType, isPreReadSection, MEMBER_NEEDS_PRIVACY_HINT,
   type AgendaFieldType,
 } from "@/lib/meetings/agenda-field-config"
+import { BeforeTheMeeting } from "@/components/meetings/before-the-meeting"
+import { AssignmentList } from "@/components/assignments/assignment-list"
+import { useTableAvailable } from "@/lib/live/use-table-available"
+import { useCurrentPerson } from "@/lib/people/use-current-person"
+import { findPersonByName } from "@/lib/people/name-match"
+import { meetingSeriesKey } from "@/lib/assignments/assignments"
 import { canManageStakeMeetings } from "@/lib/meetings/meeting-permissions"
 import { useAgendaPeople } from "@/lib/meetings/use-agenda-people"
 import {
@@ -300,6 +308,11 @@ function MeetingDetailPageInner() {
   const [viewer, setViewer] = useState<{ id: string; name: string } | null>(null)
   const [livePeers, setLivePeers] = useState<{ id: string; name: string }[]>([])
   const { people: agendaPeople } = useAgendaPeople()
+  // Shared assignment list (one list across meetings). Until its table exists,
+  // action items keep working the old way, typed into each agenda.
+  const assignmentsAvailable = useTableAvailable("assignments") === true
+  const { me: currentPerson, logins: stakeLogins } = useCurrentPerson()
+  const [movingLegacyRows, setMovingLegacyRows] = useState(false)
   const [seededTemplateForMeetingId, setSeededTemplateForMeetingId] = useState<string | null>(null)
   const [carryNotice, setCarryNotice] = useState<string | null>(null)
   const [carryingOver, setCarryingOver] = useState(false)
@@ -663,11 +676,8 @@ function MeetingDetailPageInner() {
       setLiveStatus("connecting")
       // Realtime websocket needs the JWT explicitly — otherwise RLS silently
       // drops postgres_changes events even when REST queries work.
+      await ensureRealtimeAuth(sb)
       const { data: sessionData } = await sb.auth.getSession()
-      const token = sessionData.session?.access_token
-      if (token) {
-        await sb.realtime.setAuth(token)
-      }
       if (cancelled) return
 
       const presenceKey =
@@ -743,25 +753,20 @@ function MeetingDetailPageInner() {
 
     const onAuth = (event: string) => {
       if (event === "TOKEN_REFRESHED" || event === "SIGNED_IN") {
-        void sb.auth.getSession().then(({ data }) => {
-          if (data.session?.access_token) void sb.realtime.setAuth(data.session.access_token)
-        })
+        void ensureRealtimeAuth(sb)
       }
     }
     const { data: authSub } = sb.auth.onAuthStateChange(onAuth)
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        void sb.auth.getSession().then(({ data }) => {
-          if (data.session?.access_token) void sb.realtime.setAuth(data.session.access_token)
-        })
+        void ensureRealtimeAuth(sb)
         void trackPresence()
         pollAll()
       }
     }
     const onOnline = () => {
-      void sb.auth.getSession().then(async ({ data }) => {
-        if (data.session?.access_token) await sb.realtime.setAuth(data.session.access_token)
+      void ensureRealtimeAuth(sb).then(() => {
         pollAll()
         void trackPresence()
       })
@@ -1303,17 +1308,20 @@ function MeetingDetailPageInner() {
 
   const [openingsFilledForMeetingId, setOpeningsFilledForMeetingId] = useState<string | null>(null)
 
-  const moveAgendaItem = async (index: number, direction: "up" | "down") => {
+  /**
+   * Swap an item with its neighbor in the list it is displayed in (the
+   * meeting agenda, or the "Before the meeting" sections), so the arrows
+   * always move it one visible place.
+   */
+  const moveAgendaItem = async (group: AgendaItem[], index: number, direction: "up" | "down") => {
     if (direction === "up" && index === 0) return
-    if (direction === "down" && index === agendaItems.length - 1) return
-    const swapIndex = direction === "up" ? index - 1 : index + 1
-    const items = [...agendaItems]
-    const tempOrder = items[index].item_order
-    items[index].item_order = items[swapIndex].item_order
-    items[swapIndex].item_order = tempOrder
+    if (direction === "down" && index === group.length - 1) return
+    const current = group[index]
+    const neighbor = group[direction === "up" ? index - 1 : index + 1]
+    if (!current || !neighbor) return
     await Promise.all([
-      supabase.from("meeting_agendas").update({ item_order: items[index].item_order }).eq("id", items[index].id),
-      supabase.from("meeting_agendas").update({ item_order: items[swapIndex].item_order }).eq("id", items[swapIndex].id),
+      supabase.from("meeting_agendas").update({ item_order: neighbor.item_order }).eq("id", current.id),
+      supabase.from("meeting_agendas").update({ item_order: current.item_order }).eq("id", neighbor.id),
     ])
     await loadAgenda()
   }
@@ -1574,6 +1582,100 @@ function MeetingDetailPageInner() {
     writeActionRows(item.id, rows)
   }
 
+  /**
+   * Action items typed into this agenda before the shared assignment list
+   * existed: copy them onto the shared list (skipping any already there), then
+   * clear them from the agenda so they are not kept in two places.
+   */
+  const moveLegacyActionRows = async (item: AgendaItem) => {
+    if (!meeting || !currentPerson?.stakeId || movingLegacyRows) return
+    const legacy = getActionRows(item).filter((r) => r.assignment.trim())
+    if (legacy.length === 0) {
+      writeActionRows(item.id, [])
+      return
+    }
+    setMovingLegacyRows(true)
+    try {
+      const series = meetingSeriesKey(meeting.meeting_type)
+      let existingQuery = supabase.from("assignments").select("title, assigned_to")
+      existingQuery = series ? existingQuery.eq("meeting_type", series) : existingQuery.is("meeting_type", null)
+      const { data: existing, error: existingError } = await existingQuery
+      if (existingError) throw existingError
+      const key = (title: string, who: string) => `${title.trim().toLowerCase()}|${who.trim().toLowerCase()}`
+      const seen = new Set((existing ?? []).map((r) => key(r.title ?? "", r.assigned_to ?? "")))
+      const toInsert = legacy
+        .filter((r) => !seen.has(key(r.assignment, r.assignedTo)))
+        .map((r) => {
+          const status = r.status === "Completed" || r.status === "In Progress" ? r.status : "Assigned"
+          return {
+            stake_id: currentPerson.stakeId,
+            title: r.assignment.trim(),
+            assigned_to: r.assignedTo.trim(),
+            assigned_user_id: findPersonByName(r.assignedTo, stakeLogins)?.userId ?? null,
+            status,
+            completed_at: status === "Completed" ? new Date().toISOString() : null,
+            meeting_type: series,
+            source_meeting_id: meeting.id,
+            created_by: currentPerson.userId,
+          }
+        })
+      if (toInsert.length > 0) {
+        const { error: insertError } = await supabase.from("assignments").insert(toInsert)
+        if (insertError) throw insertError
+      }
+      writeActionRows(item.id, [])
+    } catch (err) {
+      alert("Could not move these to the shared list: " + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setMovingLegacyRows(false)
+    }
+  }
+
+  /** Action-item section backed by the shared assignment list. */
+  const renderSharedAssignments = (item: AgendaItem) => {
+    if (!meeting) return null
+    const lower = item.title.toLowerCase()
+    // "Action Item: Reports" shows what was carried in; "New Assignments" shows what is assigned today.
+    const show = lower.includes("new assignment") ? "new" : lower.includes("report") ? "carried" : "all"
+    const legacy = getActionRows(item).filter((r) => r.assignment.trim())
+    return (
+      <div className="space-y-3">
+        <AssignmentList
+          meetingType={meeting.meeting_type}
+          sourceMeetingId={meeting.id}
+          meetingDate={meeting.scheduled_date}
+          show={show}
+          canEdit={meetingWriteAllowed}
+        />
+        {legacy.length > 0 && (
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <p className="font-medium">Typed into this agenda earlier:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {legacy.map((r, i) => (
+                <li key={i}>
+                  {r.assignment}
+                  {r.assignedTo ? ` — ${r.assignedTo}` : ""}
+                  {r.status ? ` (${r.status})` : ""}
+                </li>
+              ))}
+            </ul>
+            {meetingWriteAllowed && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2 min-h-[44px] sm:min-h-0"
+                disabled={movingLegacyRows}
+                onClick={() => void moveLegacyActionRows(item)}
+              >
+                {movingLegacyRows ? "Moving…" : "Move these to the shared list"}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   // --- Submitted agenda rows (agenda item / submitted by), in `description` ---
 
   const getSubmissionRows = (item: AgendaItem): SubmissionRow[] => {
@@ -1820,11 +1922,126 @@ function MeetingDetailPageInner() {
   if (loading) return <div className="p-4 sm:p-6"><div className="text-center py-12">Loading...</div></div>
   if (!meeting) return <div className="p-4 sm:p-6"><div className="text-center py-12 text-gray-500">Meeting not found</div></div>
 
-  const totalDuration = agendaItems.reduce((sum, a) => sum + (a.duration_minutes || 0), 0)
+  // Council agendas: reports and calendar are read ahead of time ("Before the
+  // meeting"); only what is left counts toward the meeting's length.
+  const showBeforeTheMeeting = Boolean(meeting && isCouncilMeetingType(meeting.meeting_type))
+  const preReadItems = showBeforeTheMeeting
+    ? agendaItems.filter((a) => isPreReadSection(a.title, meeting?.meeting_type))
+    : []
+  const meetingItems = showBeforeTheMeeting
+    ? agendaItems.filter((a) => !isPreReadSection(a.title, meeting?.meeting_type))
+    : agendaItems
+  const preReadMinutes = preReadItems.reduce((sum, a) => sum + (a.duration_minutes || 0), 0)
+  const totalDuration = meetingItems.reduce((sum, a) => sum + (a.duration_minutes || 0), 0)
+
+  /** Put a suggested topic into this agenda's council-topics section, if it has one. */
+  const addTopicToAgenda = (text: string): boolean => {
+    const isListSection = (a: AgendaItem) => getFieldTypeForTitle(a.title, meeting?.meeting_type) === "sub_items"
+    const target =
+      meetingItems.find((a) => a.title.toLowerCase().includes("council topics") && isListSection(a)) ??
+      meetingItems.find((a) => a.title.toLowerCase().includes("additional items") && isListSection(a))
+    if (!target) return false
+    updateSubItems(target.id, [...getSubItems(target), text.trim()])
+    return true
+  }
   const templateConfig = getTemplateForMeetingType(meeting.meeting_type)
   const hasActionItemsSection = agendaItems.some(
     (it) => getFieldTypeForTitle(it.title, meeting.meeting_type) === "action_items"
   )
+
+  /** One editable agenda section. `group` is the list it is shown in (for the move arrows). */
+  const renderAgendaCard = (item: AgendaItem, idx: number, group: AgendaItem[], numbered: boolean) => {
+      const isDirty = Boolean(editingItems[item.id] && Object.keys(editingItems[item.id]).length > 0)
+      const ft = getFieldTypeForTitle(item.title, meeting?.meeting_type)
+      const isReadOnly = ft === "readonly"
+      const sectionHint = isWardAndMemberNeedsTitle(item.title)
+        ? MEMBER_NEEDS_PRIVACY_HINT
+        : templateConfig?.items.find((cfg) => cfg.title.toLowerCase() === item.title.toLowerCase())?.description
+
+      return (
+        <div
+          key={item.id}
+          className={`border rounded-lg transition-all ${
+            isDirty ? "border-indigo-400 bg-indigo-50/40 shadow-sm" : "border-gray-200 hover:border-gray-300"
+          }`}
+        >
+          {/* Header row */}
+          <div className="flex items-center px-3 py-2.5 gap-2">
+            <div className="flex flex-row sm:flex-col">
+              <button type="button" onClick={() => moveAgendaItem(group, idx, "up")} disabled={idx === 0} className="tap-target inline-flex items-center justify-center text-gray-400 hover:text-gray-600 disabled:opacity-20 p-0.5" aria-label="Move agenda item up">
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
+              <button type="button" onClick={() => moveAgendaItem(group, idx, "down")} disabled={idx === group.length - 1} className="tap-target inline-flex items-center justify-center text-gray-400 hover:text-gray-600 disabled:opacity-20 p-0.5" aria-label="Move agenda item down">
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <span className="text-sm font-bold text-indigo-400 w-6 text-right shrink-0">{numbered ? `${idx + 1}.` : ""}</span>
+
+            <div className="flex-1 flex items-center gap-2">
+              {fieldIcon(ft)}
+              <span className="font-semibold text-gray-900 text-sm">{item.title}</span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {item.duration_minutes && (
+                <span className="text-xs text-gray-400 flex items-center bg-gray-50 px-1.5 py-0.5 rounded">
+                  <Clock className="h-3 w-3 mr-0.5" />{item.duration_minutes}m
+                </span>
+              )}
+              <button type="button" onClick={() => deleteAgendaItem(item.id)} className="tap-target inline-flex items-center justify-center text-gray-300 hover:text-red-500 p-0.5 transition-colors" aria-label="Delete agenda item">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {sectionHint && shouldShowSectionHint(item.title, meeting?.meeting_type) && (
+            <p className="px-3 pb-2 ml-[3.25rem] -mt-1 text-xs italic text-gray-500">
+              {sectionHint}
+            </p>
+          )}
+
+          <div className="px-3 pb-3 ml-[3.25rem] space-y-2">
+            {!isReadOnly && (
+              <>
+                {renderItemFields(item)}
+                {renderSavedPreview(item)}
+              </>
+            )}
+            {shouldShowItemNotes(item.title, meeting?.meeting_type) && (
+              agendaCollab.doc ? (
+                <CollaborativeTextarea
+                  yText={agendaCollab.doc.getText(`notes:${item.id}`)}
+                  seedText={item.notes || ""}
+                  ready={agendaCollab.ready}
+                  readOnly={!meetingWriteAllowed}
+                  rows={2}
+                  placeholder="Notes / minutes from the meeting…"
+                  className={`${inputClass} text-sm py-1.5 bg-amber-50/40 border-amber-100 focus:bg-white${!meetingWriteAllowed ? " text-gray-700" : ""}`}
+                  onPlainText={(text) => {
+                    if (!meetingWriteAllowed) return
+                    if ((getEditValue(item, "notes") as string) === text) return
+                    setEditField(item.id, "notes", text)
+                  }}
+                />
+              ) : meetingWriteAllowed ? (
+                <textarea
+                  rows={2}
+                  placeholder="Notes / minutes from the meeting…"
+                  value={getEditValue(item, "notes") as string}
+                  onChange={(e) => setEditField(item.id, "notes", e.target.value)}
+                  className={`${inputClass} text-sm py-1.5 bg-amber-50/40 border-amber-100 focus:bg-white`}
+                />
+              ) : (getEditValue(item, "notes") as string) ? (
+                <p className="text-sm text-gray-700 whitespace-pre-wrap rounded-md bg-amber-50/40 border border-amber-100 px-3 py-2">
+                  {getEditValue(item, "notes") as string}
+                </p>
+              ) : null
+            )}
+          </div>
+        </div>
+      )
+  }
 
   // --- Calendar row renderer (date / time / event) ---
   const renderCalendarRows = (item: AgendaItem) => {
@@ -1855,7 +2072,7 @@ function MeetingDetailPageInner() {
             />
             <button
               onClick={() => removeCalendarRow(item, ri)}
-              className="text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 flex justify-end sm:justify-center p-1.5"
+              className="tap-target text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 inline-flex items-center justify-end sm:justify-center p-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -1901,7 +2118,7 @@ function MeetingDetailPageInner() {
             </select>
             <button
               onClick={() => removeActionRow(item, ri)}
-              className="text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 flex justify-end sm:justify-center p-1.5"
+              className="tap-target text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 inline-flex items-center justify-end sm:justify-center p-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -1939,7 +2156,7 @@ function MeetingDetailPageInner() {
             />
             <button
               onClick={() => removeSubmissionRow(item, ri)}
-              className="text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 flex justify-end sm:justify-center p-1.5"
+              className="tap-target text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity col-span-2 sm:col-span-1 inline-flex items-center justify-end sm:justify-center p-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -1969,7 +2186,7 @@ function MeetingDetailPageInner() {
             />
             <button
               onClick={() => removeSubItem(item, li)}
-              className="text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity p-1.5"
+              className="tap-target inline-flex items-center justify-center text-red-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity p-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -2071,7 +2288,7 @@ function MeetingDetailPageInner() {
         return renderCalendarRows(item)
 
       case "action_items":
-        return renderActionRows(item)
+        return assignmentsAvailable ? renderSharedAssignments(item) : renderActionRows(item)
 
       case "agenda_submissions":
         return renderAgendaSubmissionRows(item)
@@ -2277,7 +2494,7 @@ function MeetingDetailPageInner() {
                     <button
                       type="button"
                       onClick={() => removeVisitName(i)}
-                      className="text-gray-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all p-1.5"
+                      className="tap-target inline-flex items-center justify-center text-gray-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all p-1.5"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -2401,7 +2618,7 @@ function MeetingDetailPageInner() {
                         <button
                           type="button"
                           onClick={() => removeVisitName(i)}
-                          className="text-gray-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all p-1.5"
+                          className="tap-target inline-flex items-center justify-center text-gray-300 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all p-1.5"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -2556,7 +2773,7 @@ function MeetingDetailPageInner() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  {agendaItems.map((item, idx) => (
+                  {meetingItems.map((item, idx) => (
                     <div key={item.id} className="flex items-center space-x-3 py-2 border-b border-gray-100 last:border-0">
                       <span className="text-xs font-bold text-gray-400 w-6 text-right">{idx + 1}.</span>
                       <div className="flex-1">
@@ -2591,6 +2808,38 @@ function MeetingDetailPageInner() {
       {/* Agenda Tab */}
       {activeTab === "agenda" &&
         (!meetingWriteAllowed ? (
+          <div className="space-y-6">
+          {showBeforeTheMeeting && meeting && (
+            <BeforeTheMeeting
+              meeting={meeting}
+              canManage={meetingWriteAllowed}
+              preReadMinutes={preReadMinutes}
+              onAddTopicToAgenda={meetingWriteAllowed ? addTopicToAgenda : undefined}
+            >
+              {preReadItems.length > 0
+                ? preReadItems.map((item) => {
+                    const lines = String(item.description || "")
+                      .split("\n")
+                      .map((l) => l.split("\t").filter(Boolean).join(" — "))
+                      .filter((l) => l.trim())
+                    return (
+                      <div key={item.id} className="rounded-md border border-indigo-100 bg-white px-3 py-2 text-sm">
+                        <p className="font-medium text-gray-900">{item.title}</p>
+                        {lines.length > 0 ? (
+                          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">
+                            {lines.map((l, i) => (
+                              <li key={i}>{l}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="mt-0.5 text-xs text-gray-500">Nothing entered yet.</p>
+                        )}
+                      </div>
+                    )
+                  })
+                : null}
+            </BeforeTheMeeting>
+          )}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -2600,11 +2849,11 @@ function MeetingDetailPageInner() {
               <CardDescription>View only — contact stake leadership to request changes.</CardDescription>
             </CardHeader>
             <CardContent>
-              {agendaItems.length === 0 ? (
+              {meetingItems.length === 0 ? (
                 <p className="text-gray-500 text-center py-8">No agenda items.</p>
               ) : (
                 <div className="space-y-2">
-                  {agendaItems.map((item, idx) => (
+                  {meetingItems.map((item, idx) => (
                     <div
                       key={item.id}
                       className="flex items-center space-x-3 py-2 border-b border-gray-100 last:border-0"
@@ -2636,6 +2885,7 @@ function MeetingDetailPageInner() {
               )}
             </CardContent>
           </Card>
+          </div>
         ) : (
         <div className="space-y-6">
           {/* Shared autocomplete source for every person / assigned-to field. */}
@@ -2707,6 +2957,19 @@ function MeetingDetailPageInner() {
             </Card>
           )}
 
+          {showBeforeTheMeeting && meeting && (
+            <BeforeTheMeeting
+              meeting={meeting}
+              canManage={meetingWriteAllowed}
+              preReadMinutes={preReadMinutes}
+              onAddTopicToAgenda={meetingWriteAllowed ? addTopicToAgenda : undefined}
+            >
+              {preReadItems.length > 0
+                ? preReadItems.map((item, idx) => renderAgendaCard(item, idx, preReadItems, false))
+                : null}
+            </BeforeTheMeeting>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -2731,7 +2994,7 @@ function MeetingDetailPageInner() {
                       onRetry={() => void agendaAutosave.flush()}
                     />
                   )}
-                  {meetingWriteAllowed && hasActionItemsSection && (
+                  {meetingWriteAllowed && hasActionItemsSection && !assignmentsAvailable && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -2817,98 +3080,12 @@ function MeetingDetailPageInner() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {agendaItems.map((item, idx) => {
-                    const isDirty = Boolean(editingItems[item.id] && Object.keys(editingItems[item.id]).length > 0)
-                    const ft = getFieldTypeForTitle(item.title, meeting?.meeting_type)
-                    const isReadOnly = ft === "readonly"
-                    const sectionHint = templateConfig?.items.find(
-                      (cfg) => cfg.title.toLowerCase() === item.title.toLowerCase()
-                    )?.description
-
-                    return (
-                      <div
-                        key={item.id}
-                        className={`border rounded-lg transition-all ${
-                          isDirty ? "border-indigo-400 bg-indigo-50/40 shadow-sm" : "border-gray-200 hover:border-gray-300"
-                        }`}
-                      >
-                        {/* Header row */}
-                        <div className="flex items-center px-3 py-2.5 gap-2">
-                          <div className="flex flex-col">
-                            <button type="button" onClick={() => moveAgendaItem(idx, "up")} disabled={idx === 0} className="text-gray-400 hover:text-gray-600 disabled:opacity-20 p-0.5">
-                              <ChevronUp className="h-3.5 w-3.5" />
-                            </button>
-                            <button type="button" onClick={() => moveAgendaItem(idx, "down")} disabled={idx === agendaItems.length - 1} className="text-gray-400 hover:text-gray-600 disabled:opacity-20 p-0.5">
-                              <ChevronDown className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-
-                          <span className="text-sm font-bold text-indigo-400 w-6 text-right shrink-0">{idx + 1}.</span>
-
-                          <div className="flex-1 flex items-center gap-2">
-                            {fieldIcon(ft)}
-                            <span className="font-semibold text-gray-900 text-sm">{item.title}</span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {item.duration_minutes && (
-                              <span className="text-xs text-gray-400 flex items-center bg-gray-50 px-1.5 py-0.5 rounded">
-                                <Clock className="h-3 w-3 mr-0.5" />{item.duration_minutes}m
-                              </span>
-                            )}
-                            <button type="button" onClick={() => deleteAgendaItem(item.id)} className="text-gray-300 hover:text-red-500 p-0.5 transition-colors">
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {sectionHint && shouldShowSectionHint(item.title, meeting?.meeting_type) && (
-                          <p className="px-3 pb-2 ml-[3.25rem] -mt-1 text-xs italic text-gray-500">
-                            {sectionHint}
-                          </p>
-                        )}
-
-                        <div className="px-3 pb-3 ml-[3.25rem] space-y-2">
-                          {!isReadOnly && (
-                            <>
-                              {renderItemFields(item)}
-                              {renderSavedPreview(item)}
-                            </>
-                          )}
-                          {shouldShowItemNotes(item.title, meeting?.meeting_type) && (
-                            agendaCollab.doc ? (
-                              <CollaborativeTextarea
-                                yText={agendaCollab.doc.getText(`notes:${item.id}`)}
-                                seedText={item.notes || ""}
-                                ready={agendaCollab.ready}
-                                readOnly={!meetingWriteAllowed}
-                                rows={2}
-                                placeholder="Notes / minutes from the meeting…"
-                                className={`${inputClass} text-sm py-1.5 bg-amber-50/40 border-amber-100 focus:bg-white${!meetingWriteAllowed ? " text-gray-700" : ""}`}
-                                onPlainText={(text) => {
-                                  if (!meetingWriteAllowed) return
-                                  if ((getEditValue(item, "notes") as string) === text) return
-                                  setEditField(item.id, "notes", text)
-                                }}
-                              />
-                            ) : meetingWriteAllowed ? (
-                              <textarea
-                                rows={2}
-                                placeholder="Notes / minutes from the meeting…"
-                                value={getEditValue(item, "notes") as string}
-                                onChange={(e) => setEditField(item.id, "notes", e.target.value)}
-                                className={`${inputClass} text-sm py-1.5 bg-amber-50/40 border-amber-100 focus:bg-white`}
-                              />
-                            ) : (getEditValue(item, "notes") as string) ? (
-                              <p className="text-sm text-gray-700 whitespace-pre-wrap rounded-md bg-amber-50/40 border border-amber-100 px-3 py-2">
-                                {getEditValue(item, "notes") as string}
-                              </p>
-                            ) : null
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
+                  {meetingItems.length === 0 && (
+                    <p className="py-4 text-center text-sm text-gray-500">
+                      Everything on this agenda is read before the meeting. Add the topics to counsel about below.
+                    </p>
+                  )}
+                  {meetingItems.map((item, idx) => renderAgendaCard(item, idx, meetingItems, true))}
                 </div>
               )}
             </CardContent>

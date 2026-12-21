@@ -112,7 +112,7 @@ function ClaimSeatForm() {
           <CardContent>
             <Link
               href="/login"
-              className="inline-flex w-full items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
             >
               Go to sign in
             </Link>
@@ -209,7 +209,7 @@ function ClaimSeatForm() {
 
           <p className="text-xs text-gray-500 text-center">
             Already have an account?{" "}
-            <Link href="/login" className="text-indigo-600 hover:underline">
+            <Link href="/login" className="tap-target inline-flex items-center justify-center px-2 text-indigo-600 hover:underline">
               Sign in
             </Link>
           </p>

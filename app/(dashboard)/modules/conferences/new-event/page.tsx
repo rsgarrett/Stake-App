@@ -1,7 +1,16 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
+import {
+  copyConferenceStructure,
+  listCopyableConferences,
+  type CopyableConference,
+} from "@/lib/conferences/copy-from-conference"
+import {
+  COPY_FROM_PREVIOUS_EXPLANATION,
+  conferenceChoiceLabel,
+} from "@/components/conferences/start-from-previous-conference"
 import { defaultStakeConferenceSessionDate, normalizeStakeConferenceWeekend } from "@/lib/conferences/stake-conference-schedule"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
@@ -22,11 +31,38 @@ export default function NewEventPage() {
     theme: "",
     presiding_authority: "",
     event_type: "stake_conference",
-    setup: "template" as "template" | "blank",
+    setup: "template" as "template" | "blank" | "previous",
     start_date: "",
     end_date: "",
     location: "",
   })
+
+  // "Start from a previous conference": earlier conferences that have sessions to copy.
+  const [previousConferences, setPreviousConferences] = useState<CopyableConference[]>([])
+  const [checklistAvailable, setChecklistAvailable] = useState(false)
+  const [copyFromId, setCopyFromId] = useState("")
+  const [copyChecklist, setCopyChecklist] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const list = await listCopyableConferences(createClient())
+        if (cancelled) return
+        setPreviousConferences(list.conferences)
+        setChecklistAvailable(list.checklistAvailable)
+        setCopyFromId((current) => current || list.conferences[0]?.id || "")
+      } catch {
+        // The option simply is not offered when earlier conferences cannot be read.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const copySource = previousConferences.find((c) => c.id === copyFromId) ?? null
+  const canCopyChecklist = checklistAvailable && Boolean(copySource && copySource.taskCount > 0)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -177,6 +213,21 @@ export default function NewEventPage() {
         }
       }
 
+      if (newEvent && formData.event_type === "stake_conference" && formData.setup === "previous" && copySource) {
+        const result = await copyConferenceStructure(supabase, {
+          sourceEventId: copySource.id,
+          targetEventId: newEvent.id,
+          includeTasks: canCopyChecklist && copyChecklist,
+        })
+        if (!result.ok) {
+          window.alert(
+            `The conference was created, but the sessions could not be copied. ${result.message}\n\nYou can try again from the Sessions tab of the new conference.`
+          )
+        } else if (result.tasksNote) {
+          window.alert(result.tasksNote)
+        }
+      }
+
       if (newEvent && formData.event_type === "stake_conference") {
         router.push(`/modules/conferences/${newEvent.id}`)
       } else if (newEvent) {
@@ -241,7 +292,7 @@ export default function NewEventPage() {
             {formData.event_type === "stake_conference" && (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Setup (each of the 2 conferences per year can be different)</label>
-                <select value={formData.setup} onChange={(e) => setFormData({ ...formData, setup: e.target.value as "template" | "blank" })} className={inputClass}>
+                <select value={formData.setup} onChange={(e) => setFormData({ ...formData, setup: e.target.value as "template" | "blank" | "previous" })} className={inputClass}>
                   <option value="template">
                     {englishMenuTitleCase(
                       "Suggested template — Ministering visits, Presidency meeting, Leadership, Adult & General sessions"
@@ -250,7 +301,43 @@ export default function NewEventPage() {
                   <option value="blank">
                     {englishMenuTitleCase("Start blank — Add only the sessions you need for this conference")}
                   </option>
+                  {previousConferences.length > 0 && (
+                    <option value="previous">
+                      {englishMenuTitleCase("Start from a previous conference — Copy its sessions and program order")}
+                    </option>
+                  )}
                 </select>
+                {formData.setup === "previous" && previousConferences.length > 0 && (
+                  <div className="mt-3 rounded-md border border-indigo-200 bg-indigo-50 p-3">
+                    <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="copy-from-conference">Copy from</label>
+                    <select
+                      id="copy-from-conference"
+                      value={copyFromId}
+                      onChange={(e) => setCopyFromId(e.target.value)}
+                      className={`${inputClass} min-h-[44px] sm:min-h-0`}
+                    >
+                      {previousConferences.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {conferenceChoiceLabel(c)}: {c.sessionCount} session{c.sessionCount === 1 ? "" : "s"}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-gray-600 mt-2">{COPY_FROM_PREVIOUS_EXPLANATION}</p>
+                    {canCopyChecklist && (
+                      <label className="mt-2 flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-gray-700">
+                        <input
+                          type="checkbox"
+                          checked={copyChecklist}
+                          onChange={(e) => setCopyChecklist(e.target.checked)}
+                          className="h-5 w-5 shrink-0 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span>
+                          Also copy its planning checklist ({copySource?.taskCount} task{copySource?.taskCount === 1 ? "" : "s"}, with new due dates and nothing checked off)
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
                 <p className="text-xs text-gray-500 mt-1">
                   Handbook 29.3.1: Stake conference is held twice each year. The stake president presides and plans the meetings. He may invite visiting General Authorities or Area Seventies.
                 </p>

@@ -298,7 +298,7 @@ export default function PublicRecommendCallingPage() {
             href={BISHOP_GOOGLE_FORM_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"
+            className="tap-target inline-flex items-center gap-1 px-1 font-medium text-indigo-600 hover:underline"
           >
             Open detailed form <ExternalLink className="h-3 w-3" />
           </a>

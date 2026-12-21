@@ -37,7 +37,7 @@ export default function LoginPage() {
 
       // Brief delay so Supabase can persist session to cookies before redirect
       await new Promise((r) => setTimeout(r, 100))
-      window.location.href = "/modules/leadership"
+      window.location.href = "/dashboard"
     } catch (err: any) {
       setError(err.message || "An error occurred during login")
       setLoading(false)

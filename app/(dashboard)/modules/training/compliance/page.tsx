@@ -1,169 +1,214 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { createClient } from "@/lib/supabase/client"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { RefreshCw } from "lucide-react"
+import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import Link from "next/link"
-import { ArrowLeft, CheckCircle2, XCircle, AlertTriangle } from "lucide-react"
-import { useLiveRefresh } from "@/lib/live/use-live-refresh"
+import { BackToTraining, TrainingNotice } from "@/components/training/training-ui"
+import { createClient } from "@/lib/supabase/client"
+import { APP_TUTORIAL } from "@/lib/training/app-tutorial"
+import { tutorialLessonIdsForRole } from "@/lib/training/app-tutorial-audience"
+import { trackForRole } from "@/lib/training/curricula"
+import { countProgress, curriculumProgress, type ProgressCount } from "@/lib/training/regimen-types"
+import { trainingRoleLabel } from "@/lib/training/role-labels"
+import { canEditStakePermissionRoster } from "@/lib/settings/stake-office-slugs"
+import { cn } from "@/lib/utils/cn"
 
-interface TrainingModule {
+type PersonRow = {
   id: string
-  title: string
-  module_type: string
+  name: string
+  role: string | null
+  tutorial: ProgressCount
+  track: { title: string; exact: boolean; progress: ProgressCount } | null
 }
 
-interface UserWithCompletions {
-  id: string
-  email: string
-  full_name?: string | null
-  role?: string | null
-  completions: { module_id: string; status: string }[]
+type LoadState =
+  | { status: "loading" }
+  | { status: "not_allowed" }
+  | { status: "error" }
+  | { status: "ready"; people: PersonRow[] }
+
+function ProgressLine({ label, progress }: { label: string; progress: ProgressCount }) {
+  return (
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="min-w-0 break-words text-gray-700">{label}</span>
+        <span
+          className={cn(
+            "shrink-0 font-medium",
+            progress.complete ? "text-green-700" : progress.done > 0 ? "text-gray-900" : "text-gray-500"
+          )}
+        >
+          {progress.complete ? "Finished" : progress.done === 0 ? "Not started" : `${progress.done} of ${progress.total}`}
+        </span>
+      </div>
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200" aria-hidden>
+        <div
+          className={cn("h-full rounded-full", progress.complete ? "bg-green-600" : "bg-indigo-600")}
+          style={{ width: `${progress.percent}%` }}
+        />
+      </div>
+    </div>
+  )
 }
 
-export default function ComplianceDashboard() {
-  const [modules, setModules] = useState<TrainingModule[]>([])
-  const [users, setUsers] = useState<UserWithCompletions[]>([])
-  const [loading, setLoading] = useState(true)
-  const supabase = createClient()
+/** Who has finished the app guide and their role track. For the people who manage logins. */
+export default function WhoHasFinishedPage() {
+  const supabase = useMemo(() => createClient(), [])
+  const [state, setState] = useState<LoadState>({ status: "loading" })
 
-  useEffect(() => { loadData() }, [])
-
-  useLiveRefresh({
-    tables: ["training_completions", "training_modules", "users"],
-    enabled: !loading,
-    refresh: () => loadData(),
-  })
-
-  const loadData = async () => {
+  const load = useCallback(async () => {
+    setState({ status: "loading" })
     try {
-      const [modResult, usersResult, compResult] = await Promise.all([
-        supabase.from("training_modules").select("id, title, module_type").eq("module_type", "required").order("title"),
-        supabase.from("users").select("id, email, full_name, role").order("full_name"),
-        supabase.from("training_completions").select("user_id, module_id, status"),
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) {
+        setState({ status: "not_allowed" })
+        return
+      }
+      const { data: me } = await supabase
+        .from("users")
+        .select("role, stake_id")
+        .eq("id", user.id)
+        .maybeSingle()
+      if (!canEditStakePermissionRoster(me?.role)) {
+        setState({ status: "not_allowed" })
+        return
+      }
+
+      let usersQuery = supabase.from("users").select("id, email, full_name, role")
+      if (me?.stake_id) usersQuery = usersQuery.eq("stake_id", me.stake_id)
+      const [usersRes, progressRes] = await Promise.all([
+        usersQuery,
+        supabase.from("role_training_progress").select("user_id, lesson_id, status"),
       ])
+      if (usersRes.error) throw usersRes.error
+      if (progressRes.error) throw progressRes.error
 
-      const mods = modResult.data || []
-      const allUsers = usersResult.data || []
-      const completions = compResult.data || []
+      const doneByUser = new Map<string, Set<string>>()
+      for (const row of progressRes.data ?? []) {
+        if (row.status !== "completed") continue
+        const userId = row.user_id as string
+        if (!doneByUser.has(userId)) doneByUser.set(userId, new Set())
+        doneByUser.get(userId)!.add(row.lesson_id as string)
+      }
 
-      const usersWithComps = allUsers.map((u) => ({
-        ...u,
-        completions: completions.filter((c) => c.user_id === u.id),
-      }))
-
-      setModules(mods)
-      setUsers(usersWithComps)
+      const none = new Set<string>()
+      const people: PersonRow[] = (usersRes.data ?? []).map((u) => {
+        const role = (u.role as string | null) ?? null
+        const done = doneByUser.get(u.id as string) ?? none
+        const track = trackForRole(role)
+        return {
+          id: u.id as string,
+          name: ((u.full_name as string | null) || (u.email as string | null) || "No name").trim(),
+          role,
+          tutorial: countProgress(tutorialLessonIdsForRole(role), done),
+          track: track
+            ? {
+                title: track.curriculum.title,
+                exact: track.exact,
+                progress: curriculumProgress(track.curriculum, done),
+              }
+            : null,
+        }
+      })
+      people.sort((a, b) => a.name.localeCompare(b.name))
+      setState({ status: "ready", people })
     } catch (err) {
-      console.error("Error:", err)
-    } finally {
-      setLoading(false)
+      console.error("[training-who-has-finished]", err)
+      setState({ status: "error" })
     }
-  }
+  }, [supabase])
 
-  const isComplete = (userId: string, moduleId: string) => {
-    const user = users.find((u) => u.id === userId)
-    return user?.completions.some((c) => c.module_id === moduleId && c.status === "completed") || false
-  }
+  useEffect(() => {
+    void load()
+  }, [load])
 
-  const getComplianceRate = () => {
-    if (users.length === 0 || modules.length === 0) return 0
-    const totalSlots = users.length * modules.length
-    const completed = users.reduce((sum, u) => sum + u.completions.filter((c) => c.status === "completed" && modules.some((m) => m.id === c.module_id)).length, 0)
-    return Math.round((completed / totalSlots) * 100)
-  }
-
-  if (loading) return <div className="p-4 sm:p-6"><div className="text-center py-12">Loading...</div></div>
-
-  const complianceRate = getComplianceRate()
+  const people = state.status === "ready" ? state.people : []
+  const finishedGuide = people.filter((p) => p.tutorial.complete).length
 
   return (
-    <div className="p-4 sm:p-6">
-      <Link href="/modules/training" className="text-sm text-indigo-600 hover:text-indigo-800 flex items-center mb-4">
-        <ArrowLeft className="h-4 w-4 mr-1" /> Back to Training
-      </Link>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900 break-words sm:text-3xl">Training Compliance Dashboard</h1>
-        <p className="mt-2 text-gray-600">Track required training completion across all leaders</p>
-      </div>
+    <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
+      <BackToTraining />
 
-      {/* Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-gray-500">Overall Compliance</CardTitle></CardHeader>
-          <CardContent>
-            <div className={`text-3xl font-bold ${complianceRate >= 80 ? "text-green-600" : complianceRate >= 50 ? "text-amber-600" : "text-red-600"}`}>
-              {complianceRate}%
-            </div>
-            <div className="w-full bg-gray-200 rounded-full h-2 mt-2">
-              <div className={`h-2 rounded-full ${complianceRate >= 80 ? "bg-green-500" : complianceRate >= 50 ? "bg-amber-500" : "bg-red-500"}`} style={{ width: `${complianceRate}%` }} />
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-gray-500">Required Modules</CardTitle></CardHeader>
-          <CardContent><div className="text-3xl font-bold">{modules.length}</div></CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-gray-500">Total Leaders</CardTitle></CardHeader>
-          <CardContent><div className="text-3xl font-bold">{users.length}</div></CardContent>
-        </Card>
-      </div>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Who has finished</h1>
+          <p className="mt-2 text-gray-600">
+            Each person checks off their own training. This page shows how far everyone with a login has come.
+          </p>
+        </div>
+        {state.status === "ready" || state.status === "error" ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void load()}
+            className="min-h-[44px] w-full shrink-0 gap-1.5 sm:w-auto"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden /> Refresh
+          </Button>
+        ) : null}
+      </header>
 
-      {/* Compliance Matrix */}
-      {modules.length === 0 ? (
+      {state.status === "loading" ? <p className="text-sm text-gray-500">Loading…</p> : null}
+
+      {state.status === "not_allowed" ? (
         <Card>
-          <CardContent className="py-12 text-center text-gray-500">
-            No required training modules found. Mark modules as "required" in the training page to track compliance.
+          <CardContent className="p-4 text-sm text-gray-700 sm:p-5">
+            This page is for the stake presidency, clerks and executive secretaries. Your own progress is on
+            the Training page.
           </CardContent>
         </Card>
-      ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>Leader Compliance Matrix</CardTitle>
-            <CardDescription>Green = completed, Red = incomplete</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-gray-50 border-b">
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase sticky left-0 bg-gray-50">Leader</th>
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase sticky left-0 bg-gray-50">Role</th>
-                    {modules.map((m) => (
-                      <th key={m.id} className="px-3 py-2 text-center text-xs font-medium text-gray-500 uppercase max-w-[120px] truncate" title={m.title}>
-                        {m.title}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200">
-                  {users.map((user) => {
-                    const userCompleted = modules.filter((m) => isComplete(user.id, m.id)).length
-                    const allComplete = userCompleted === modules.length
-                    return (
-                      <tr key={user.id} className={allComplete ? "bg-green-50" : ""}>
-                        <td className="px-3 py-2 font-medium text-gray-900 sticky left-0 bg-inherit">{user.full_name || user.email}</td>
-                        <td className="px-3 py-2 text-gray-500 text-xs capitalize">{user.role?.replace(/_/g, " ") || "-"}</td>
-                        {modules.map((m) => (
-                          <td key={m.id} className="px-3 py-2 text-center">
-                            {isComplete(user.id, m.id) ? (
-                              <CheckCircle2 className="h-5 w-5 text-green-500 mx-auto" />
-                            ) : (
-                              <XCircle className="h-5 w-5 text-red-400 mx-auto" />
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      ) : null}
+
+      {state.status === "error" ? (
+        <TrainingNotice message="The list could not be loaded. Tap Refresh to try again." />
+      ) : null}
+
+      {state.status === "ready" ? (
+        people.length === 0 ? (
+          <Card>
+            <CardContent className="p-4 text-sm text-gray-700 sm:p-5">No one has a login yet.</CardContent>
+          </Card>
+        ) : (
+          <>
+            <p className="text-sm text-gray-700">
+              {finishedGuide} of {people.length} {people.length === 1 ? "person has" : "people have"} finished
+              the app guide.
+            </p>
+            <ul className="space-y-3">
+              {people.map((person) => (
+                <li key={person.id}>
+                  <Card>
+                    <CardContent className="space-y-3 p-4 sm:p-5">
+                      <div className="min-w-0">
+                        <p className="break-words text-base font-semibold text-gray-900">{person.name}</p>
+                        <p className="text-sm text-gray-500">{trainingRoleLabel(person.role)}</p>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2 sm:gap-6">
+                        <ProgressLine label={APP_TUTORIAL.title} progress={person.tutorial} />
+                        {person.track ? (
+                          <ProgressLine
+                            label={
+                              person.track.exact
+                                ? `${person.track.title} track`
+                                : `${person.track.title} track (closest)`
+                            }
+                            progress={person.track.progress}
+                          />
+                        ) : (
+                          <p className="text-sm text-gray-500">No track for this calling.</p>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          </>
+        )
+      ) : null}
     </div>
   )
 }

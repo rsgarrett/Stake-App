@@ -162,7 +162,7 @@ export default function CallingRosterPage() {
     <div className="p-4 sm:p-6 max-w-3xl mx-auto">
       <Link
         href="/modules/leadership"
-        className="inline-flex items-center text-sm text-indigo-600 hover:underline mb-3"
+        className="tap-target inline-flex items-center text-sm text-indigo-600 hover:underline mb-3"
       >
         <ArrowLeft className="h-4 w-4 mr-1" />
         Back to Calling Tracker
@@ -301,7 +301,7 @@ export default function CallingRosterPage() {
                           <button
                             type="button"
                             onClick={() => releaseHolder(h)}
-                            className="text-gray-300 hover:text-red-500 shrink-0 p-1"
+                            className="tap-target inline-flex items-center justify-center text-gray-300 hover:text-red-500 shrink-0 p-1"
                             title="Mark released"
                           >
                             <Trash2 className="h-4 w-4" />

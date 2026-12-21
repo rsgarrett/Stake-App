@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { safeQuery } from "@/lib/utils/safe-query"
@@ -9,6 +9,8 @@ import { navigateInterviewSelection } from "@/lib/interviews/navigate-mission-in
 import { englishMenuTitleCase } from "@/lib/utils/english-menu-title-case"
 import { DEFAULT_MISSION_READY_TASKS, checklistProgress, ensureRmChecklist, isPrepProgress } from "@/lib/missionary/mission-ready-defaults"
 import { useLiveRows } from "@/lib/live/use-live-rows"
+import { WhoIsDuePanel } from "@/components/interviews/who-is-due-panel"
+import { OpenTimesPanel } from "@/components/interviews/open-times-panel"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button, buttonVariants } from "@/components/ui/button"
 import Link from "next/link"
@@ -35,7 +37,6 @@ interface Interview {
   conducted_date?: string | null
   interviewer_id: string
   status: "scheduled" | "completed" | "cancelled"
-  notes?: string | null
   created_at: string
 }
 
@@ -55,6 +56,13 @@ interface MissionReadyProgress {
 }
 
 type InterviewTab = "upcoming" | "missed" | "all"
+/** Top-level views of the Interviews page. */
+type Section = "scheduled" | "due" | "open"
+const SECTIONS: { key: Section; label: string }[] = [
+  { key: "scheduled", label: "Scheduled" },
+  { key: "due", label: "Who is due" },
+  { key: "open", label: "Open times" },
+]
 type MissionTab = "preparing" | "serving" | "returned"
 
 const READY_STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
@@ -69,6 +77,27 @@ const READY_STATUS_STYLES: Record<string, { bg: string; text: string; label: str
 export default function InterviewsPage() {
   const supabase = createClient()
   const router = useRouter()
+
+  // --- Page sections (Scheduled / Who is due / Open times) ---
+  const [section, setSection] = useState<Section>("scheduled")
+  const [overdueCount, setOverdueCount] = useState<number | null>(null)
+
+  // Open the tab named in the link (?tab=due), and keep the link in step with the chosen tab.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab")
+    if (wanted === "due" || wanted === "open") setSection(wanted)
+  }, [])
+  const chooseSection = (next: Section) => {
+    setSection(next)
+    try {
+      const url = new URL(window.location.href)
+      if (next === "scheduled") url.searchParams.delete("tab")
+      else url.searchParams.set("tab", next)
+      window.history.replaceState(window.history.state, "", url.toString())
+    } catch {
+      /* the tab still changes */
+    }
+  }
 
   // --- Interviews state ---
   const [interviews, setInterviews] = useState<Interview[]>([])
@@ -127,7 +156,7 @@ export default function InterviewsPage() {
   }
 
   const deleteInterview = async (id: string) => {
-    if (!confirm("Delete this interview? Related notes and schedule slots will be removed. This cannot be undone.")) {
+    if (!confirm("Delete this interview? This cannot be undone.")) {
       return
     }
     setDeletingInterviewId(id)
@@ -176,6 +205,12 @@ export default function InterviewsPage() {
   })
 
   const uniqueTypes = Array.from(new Set(interviews.map((i) => i.interview_type))).sort()
+
+  /** Lets the Open times tab flag a booking whose appointment was cancelled or deleted elsewhere. */
+  const interviewStatusById = useMemo(
+    () => new Map(interviews.map((i) => [i.id, i.status as string])),
+    [interviews]
+  )
 
   const getStatusIcon = (status: string) => {
     if (status === "scheduled") return <Clock className="h-4 w-4 text-blue-500" />
@@ -288,14 +323,54 @@ export default function InterviewsPage() {
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Interviews</h1>
-          <p className="mt-2 text-gray-600">Schedule interviews and track Mission Ready candidates on this page.</p>
+          <p className="mt-2 text-gray-600">
+            Schedule interviews, see which leaders are due for a visit, post open times people can book
+            themselves, and track Mission Ready candidates.
+          </p>
         </div>
-        <Link href="/modules/interviews/schedule" className={`${buttonVariants()} shrink-0 self-start`}>
+        <Link href="/modules/interviews/schedule" className={`${buttonVariants()} shrink-0 self-start min-h-[44px] sm:min-h-0`}>
           <Plus className="h-4 w-4 mr-2" />
           Schedule Interview
         </Link>
       </div>
 
+      <div className="mb-6 flex border-b border-gray-200" role="tablist" aria-label="Interviews sections">
+        {SECTIONS.map(({ key, label }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={section === key}
+            onClick={() => chooseSection(key)}
+            className={`-mb-px flex min-h-[44px] flex-1 items-center justify-center gap-1.5 border-b-2 px-2 py-2 text-center text-sm font-medium sm:flex-none sm:px-5 ${
+              section === key
+                ? "border-indigo-600 text-indigo-600"
+                : "border-transparent text-gray-500 hover:text-gray-700"
+            }`}
+          >
+            {label}
+            {key === "due" && overdueCount ? (
+              <span
+                className="rounded-full bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800"
+                title={`${overdueCount} overdue`}
+              >
+                {overdueCount}
+                <span className="sr-only"> overdue</span>
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+
+      {/* Kept mounted while hidden so the overdue count and any half-filled form are not lost. */}
+      <div className={section === "due" ? "" : "hidden"} role="tabpanel" aria-label="Who is due">
+        <WhoIsDuePanel onOverdueCount={setOverdueCount} />
+      </div>
+      <div className={section === "open" ? "" : "hidden"} role="tabpanel" aria-label="Open times">
+        <OpenTimesPanel interviewStatusById={interviewStatusById} interviewsLoaded={!loading} />
+      </div>
+
+      <div className={section === "scheduled" ? "" : "hidden"} role="tabpanel" aria-label="Scheduled">
       {/* ==================== INTERVIEWS ==================== */}
       <>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
@@ -333,7 +408,7 @@ export default function InterviewsPage() {
             <div className="flex space-x-1 border-b overflow-x-auto">
               {(["upcoming", "missed", "all"] as const).map((t) => (
                 <button key={t} onClick={() => setInterviewTab(t)}
-                  className={`shrink-0 px-4 py-2 text-sm font-medium border-b-2 -mb-px capitalize ${interviewTab === t ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+                  className={`shrink-0 min-h-[44px] sm:min-h-0 px-4 py-2 text-sm font-medium border-b-2 -mb-px capitalize ${interviewTab === t ? "border-indigo-600 text-indigo-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
                   {t === "missed" ? "Missed" : t}
                 </button>
               ))}
@@ -423,7 +498,7 @@ export default function InterviewsPage() {
                               e.preventDefault()
                               void deleteInterview(interview.id)
                             }}
-                            className="shrink-0 px-3 border-l border-gray-200 text-gray-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:pointer-events-none"
+                            className="tap-target inline-flex shrink-0 items-center justify-center px-3 border-l border-gray-200 text-gray-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:pointer-events-none"
                           >
                             {deletingInterviewId === interview.id ? (
                               <Loader2 className="h-4 w-4 animate-spin" />
@@ -565,7 +640,7 @@ export default function InterviewsPage() {
                             </Link>
                             <button
                               onClick={(e) => { e.preventDefault(); deleteReadyMissionary(m.id) }}
-                              className="text-red-400 hover:text-red-600 ml-3 p-1"
+                              className="tap-target inline-flex items-center justify-center text-red-400 hover:text-red-600 ml-3 p-1"
                               title="Remove missionary"
                             >
                               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
@@ -660,6 +735,7 @@ export default function InterviewsPage() {
               </CardContent>
             </Card>
           )}
+      </div>
       </div>
     </div>
   )

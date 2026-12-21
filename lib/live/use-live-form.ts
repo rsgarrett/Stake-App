@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react"
 import type { Dispatch, SetStateAction } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { ensureRealtimeAuth } from "@/lib/supabase/realtime-auth"
 import { useSupabaseYDoc } from "@/lib/collab/use-supabase-y-doc"
 import { applyTextChange } from "@/lib/collab/apply-text-change"
 import { canonicalLiveValue, liveValuesEqual, normalizeLiveValue } from "@/lib/live/values"
@@ -193,8 +194,7 @@ export function useLiveForm<T extends object>(options: {
 
     let channel: ReturnType<typeof sb.channel> | null = null
     ;(async () => {
-      const { data } = await sb.auth.getSession()
-      if (data.session?.access_token) await sb.realtime.setAuth(data.session.access_token)
+      await ensureRealtimeAuth(sb)
       if (cancelled) return
       channel = sb
         .channel(`live-form:${table}:${id}`)

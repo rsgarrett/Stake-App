@@ -21,6 +21,7 @@ import {
   ListFilter,
 } from "lucide-react"
 import { BishopRecommendShareCard } from "@/components/leadership/bishop-recommend-share-card"
+import { getStage, STAGE, type TrackerStageFields } from "@/lib/callings/tracker-stages"
 
 interface PipelineStats {
   submitted: number
@@ -29,6 +30,7 @@ interface PipelineStats {
   hcSustained: number
   wardSustained: number
   setApart: number
+  enterInLcr: number
   completed: number
   totalActive: number
 }
@@ -36,7 +38,7 @@ interface PipelineStats {
 export default function CallingsDashboard() {
   const [stats, setStats] = useState<PipelineStats>({
     submitted: 0, spConsideration: 0, bishopApproval: 0,
-    hcSustained: 0, wardSustained: 0, setApart: 0,
+    hcSustained: 0, wardSustained: 0, setApart: 0, enterInLcr: 0,
     completed: 0, totalActive: 0,
   })
   const [loading, setLoading] = useState(true)
@@ -49,18 +51,24 @@ export default function CallingsDashboard() {
     try {
       const [recsResult, callingsResult] = await Promise.all([
         safeCount(supabase.from("calling_recommendations").select("*", { count: "exact", head: true }).eq("status", "pending")),
-        safeQuery(supabase.from("callings").select("presidency_approval, bishop_approval, high_council_approval, ward_sustained, sustained_date, set_apart_date, status")),
+        safeQuery(supabase.from("callings").select("type, presidency_approval, bishop_approval, high_council_approval, sustained_date, set_apart_date, updated_in_lcr, status")),
       ])
 
-      const callings = callingsResult.data || []
-      let sp = 0, bish = 0, hc = 0, ws = 0, sa = 0, comp = 0
+      // Count each card in the same list the tracker board shows it in.
+      const callings = ((callingsResult.data || []) as (TrackerStageFields & { status?: string | null })[]).filter(
+        (c) => c.status !== "released"
+      )
+      let sp = 0, bish = 0, hc = 0, ws = 0, sa = 0, lcr = 0, comp = 0
       for (const c of callings) {
-        if (c.set_apart_date && c.status === "active") { comp++; continue }
-        if (c.ward_sustained || c.sustained_date) { sa++ }
-        else if (c.high_council_approval) { ws++ }
-        else if (c.bishop_approval) { hc++ }
-        else if (c.presidency_approval) { bish++ }
-        else { sp++ }
+        switch (getStage(c)) {
+          case STAGE.DONE: comp++; break
+          case STAGE.LCR: lcr++; break
+          case STAGE.SET_APART: sa++; break
+          case STAGE.WARD: ws++; break
+          case STAGE.HC: hc++; break
+          case STAGE.BISHOP: bish++; break
+          default: sp++
+        }
       }
 
       setStats({
@@ -70,6 +78,7 @@ export default function CallingsDashboard() {
         hcSustained: hc,
         wardSustained: ws,
         setApart: sa,
+        enterInLcr: lcr,
         completed: comp,
         totalActive: callings.length - comp,
       })
@@ -87,6 +96,7 @@ export default function CallingsDashboard() {
     { label: "HC Sustained", value: stats.hcSustained, icon: Vote, color: "border-indigo-200 bg-indigo-50 text-indigo-900", link: "/modules/leadership/workflow?filter=hc_sustained" },
     { label: "Ward / Stake Sustained", value: stats.wardSustained, icon: Hand, color: "border-teal-200 bg-teal-50 text-teal-900", link: "/modules/leadership/workflow?filter=ward_sustained" },
     { label: "Set Apart", value: stats.setApart, icon: Sparkles, color: "border-green-200 bg-green-50 text-green-900", link: "/modules/leadership/workflow?filter=set_apart" },
+    { label: "Enter in LCR", value: stats.enterInLcr, icon: FileText, color: "border-amber-200 bg-amber-50 text-amber-900", link: "/modules/leadership/workflow?filter=enter_in_lcr" },
   ]
 
   return (

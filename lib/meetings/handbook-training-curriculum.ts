@@ -141,8 +141,9 @@ const CHAPTERS: ChapterDef[] = [
   },
   {
     chapter: 31,
-    chapterTitle: "Interviews and Other Meetings with Leaders",
-    chapterSlug: "31-interviews-and-other-meetings-with-leaders",
+    chapterTitle: "Interviews and Other Meetings with Members",
+    // The Church site serves this chapter at the bare number; the longer address no longer exists.
+    chapterSlug: "31",
     segments: [
       { ref: "31.1.1–31.1.4", covers: ["31.1.1", "31.1.2", "31.1.3", "31.1.4"], title: "Prepare Spiritually; Help the Member Feel God’s Love, Draw on the Savior’s Power, and Feel Safe" },
       { ref: "31.1.5–31.1.8", covers: ["31.1.5", "31.1.6", "31.1.7", "31.1.8"], title: "Ask Inspired Questions and Listen; Encourage Self-Reliance; Support Repentance; Respond Appropriately to Abuse" },
