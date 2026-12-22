@@ -7,6 +7,14 @@ import {
   seatUserOnRoster,
   userHasOtherRosterSeats,
 } from "@/lib/settings/roster-login"
+import {
+  STAKE_PRESIDENT_GUARD_MESSAGE,
+  STAKE_PRESIDENT_ROLE,
+  assertActorMayMutateSeat,
+  isPresidentGuardError,
+  isProtectedPresidentLogin,
+  loadAndRequirePresidentGuard,
+} from "@/lib/auth/stake-president-guard"
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase()
@@ -48,6 +56,9 @@ export async function POST(req: NextRequest) {
     const { stakeId } = auth.ctx
 
     let targetRole = "viewer"
+    let previousHolderId: string | null = null
+    let previousHolderRole: string | null = null
+    let officeSlug: string | null = null
     if (rosterRowId) {
       const { data: row, error: rowErr } = await admin
         .from("stake_permission_roster")
@@ -60,38 +71,81 @@ export async function POST(req: NextRequest) {
       if (row.stake_id !== stakeId) {
         return NextResponse.json({ error: "That seat is not in your stake." }, { status: 403 })
       }
+      officeSlug = row.office_slug
       targetRole = appRoleForOfficeSlug(row.office_slug)
-
-      if (row.assigned_user_id && revokePrevious) {
-        const stillElsewhere = await userHasOtherRosterSeats(
-          admin,
-          stakeId,
-          row.assigned_user_id,
-          rosterRowId
-        )
-        if (!stillElsewhere) {
-          await clearUserFromStakeRoster(admin, stakeId, row.assigned_user_id)
-          const { error: delErr } = await admin.auth.admin.deleteUser(row.assigned_user_id)
-          if (delErr) throw delErr
-        } else {
-          await clearUserFromStakeRoster(admin, stakeId, row.assigned_user_id)
-          await admin.from("users").update({ role: "viewer" }).eq("id", row.assigned_user_id)
-        }
+      previousHolderId = row.assigned_user_id
+      if (previousHolderId) {
+        const { data: previous } = await admin
+          .from("users")
+          .select("id, role")
+          .eq("id", previousHolderId)
+          .maybeSingle()
+        previousHolderRole = previous?.role ?? null
       }
     }
 
     let existingUserId: string | null = null
+    let existingRole: string | null = null
     const { data: dbMatch } = await admin
       .from("users")
-      .select("id")
+      .select("id, role, stake_id")
       .ilike("email", email)
       .maybeSingle()
-    if (dbMatch?.id) existingUserId = dbMatch.id
+    if (dbMatch?.id) {
+      existingUserId = dbMatch.id
+      existingRole = dbMatch.role ?? null
+    }
 
     if (!existingUserId) {
       const { data: authList } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 })
       const authMatch = authList?.users.find((u) => u.email?.toLowerCase() === email)
       if (authMatch) existingUserId = authMatch.id
+    }
+
+    try {
+      const state = await loadAndRequirePresidentGuard(admin, stakeId)
+      await assertActorMayMutateSeat(admin, {
+        stakeId,
+        actorUserId: auth.ctx.userId,
+        officeSlug,
+        assignedUserId: previousHolderId,
+        assignedRole: previousHolderRole,
+        targetUserId: existingUserId,
+        targetRole: existingRole,
+      })
+      if (targetRole === STAKE_PRESIDENT_ROLE || isProtectedPresidentLogin(state, existingUserId, existingRole)) {
+        await assertActorMayMutateSeat(admin, {
+          stakeId,
+          actorUserId: auth.ctx.userId,
+          officeSlug: officeSlug ?? "stake_president",
+          targetUserId: existingUserId,
+          targetRole: existingRole,
+        })
+      }
+    } catch (guardErr) {
+      if (isPresidentGuardError(guardErr)) {
+        return NextResponse.json({ error: STAKE_PRESIDENT_GUARD_MESSAGE }, { status: 403 })
+      }
+      throw guardErr
+    }
+
+    if (rosterRowId && previousHolderId && revokePrevious) {
+      if (previousHolderId !== auth.ctx.userId) {
+        const stillElsewhere = await userHasOtherRosterSeats(
+          admin,
+          stakeId,
+          previousHolderId,
+          rosterRowId
+        )
+        if (!stillElsewhere) {
+          await clearUserFromStakeRoster(admin, stakeId, previousHolderId, auth.ctx.userId)
+          const { error: delErr } = await admin.auth.admin.deleteUser(previousHolderId)
+          if (delErr) throw delErr
+        } else {
+          await clearUserFromStakeRoster(admin, stakeId, previousHolderId, auth.ctx.userId)
+          await admin.from("users").update({ role: "viewer" }).eq("id", previousHolderId)
+        }
+      }
     }
 
     let userId: string
@@ -154,7 +208,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (rosterRowId) {
-      await seatUserOnRoster(admin, stakeId, rosterRowId, userId)
+      await seatUserOnRoster(admin, stakeId, rosterRowId, userId, auth.ctx.userId)
     }
 
     return NextResponse.json({
@@ -174,6 +228,9 @@ export async function POST(req: NextRequest) {
             : "Login created.",
     })
   } catch (err: unknown) {
+    if (isPresidentGuardError(err)) {
+      return NextResponse.json({ error: STAKE_PRESIDENT_GUARD_MESSAGE }, { status: 403 })
+    }
     const message = err instanceof Error ? err.message : "Could not create login."
     console.error("provision user:", err)
     return NextResponse.json({ error: message }, { status: 500 })

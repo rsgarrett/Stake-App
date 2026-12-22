@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireElevatedLeader } from "@/lib/auth/require-elevated-leader"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { clearUserFromStakeRoster, userHasOtherRosterSeats } from "@/lib/settings/roster-login"
+import {
+  STAKE_PRESIDENT_GUARD_MESSAGE,
+  assertActorMayMutateLogin,
+  isPresidentGuardError,
+} from "@/lib/auth/stake-president-guard"
 
 /** Remove a leadership login: clear roster seats and delete auth account when safe. */
 export async function POST(req: NextRequest) {
@@ -37,7 +42,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "That account is not in your stake." }, { status: 403 })
     }
 
-    await clearUserFromStakeRoster(admin, stakeId, userId)
+    try {
+      await assertActorMayMutateLogin(admin, {
+        stakeId,
+        actorUserId: auth.ctx.userId,
+        targetUserId: userId,
+        targetRole: target.role,
+      })
+    } catch (guardErr) {
+      if (isPresidentGuardError(guardErr)) {
+        return NextResponse.json({ error: STAKE_PRESIDENT_GUARD_MESSAGE }, { status: 403 })
+      }
+      throw guardErr
+    }
+
+    await clearUserFromStakeRoster(admin, stakeId, userId, auth.ctx.userId)
 
     if (demoteOnly) {
       const { error: demoteErr } = await admin.from("users").update({ role: "viewer" }).eq("id", userId)
@@ -69,6 +88,9 @@ export async function POST(req: NextRequest) {
       message: `${target.full_name || target.email || "User"} login was removed.`,
     })
   } catch (err: unknown) {
+    if (isPresidentGuardError(err)) {
+      return NextResponse.json({ error: STAKE_PRESIDENT_GUARD_MESSAGE }, { status: 403 })
+    }
     const message = err instanceof Error ? err.message : "Could not revoke login."
     console.error("revoke user:", err)
     return NextResponse.json({ error: message }, { status: 500 })
