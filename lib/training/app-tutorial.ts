@@ -209,7 +209,9 @@ export const APP_TUTORIAL: AppTutorial = {
       audience: "everyone",
       steps: [
         "Sign in at the app’s login page with your own email.",
-        "Forgot your password? Type your email on the login page. Then tap Forgot password?",
+        "Forgot your password? Tap Forgot password, enter your email, then type the 6-digit code from your email and choose a new password.",
+        "You can also sign in with an email code instead of a password. If a code does not arrive, ask a stake administrator for a new sign-in link.",
+        "To change a password you already know, open Settings and use Change my password.",
         "Still stuck? The stake president, a counselor, the clerk or the executive secretary can reset your password or send you a new sign-in link from Settings.",
       ],
     },

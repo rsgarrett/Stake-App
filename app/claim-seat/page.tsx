@@ -6,9 +6,11 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { CheckCircle2 } from "lucide-react"
+import { createClient } from "@/lib/supabase/client"
+import { normalizeEmail } from "@/lib/auth/otp-messages"
 
 const inputClass =
-  "w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm bg-white text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 text-sm"
+  "w-full min-h-[44px] px-3 py-3 border border-gray-300 rounded-md shadow-sm bg-white text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
 
 /**
  * Public one-time page: new calling holder sets email + password and claims their app seat.
@@ -30,6 +32,7 @@ function ClaimSeatForm() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  const [signInFallback, setSignInFallback] = useState(false)
 
   useEffect(() => {
     if (!token) {
@@ -83,10 +86,22 @@ function ClaimSeatForm() {
       const res = await fetch("/api/seats/claim", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, email, password }),
+        body: JSON.stringify({ token, email: normalizeEmail(email), password }),
       })
       const payload = (await res.json()) as { error?: string; success?: boolean }
       if (!res.ok) throw new Error(payload.error || "Could not create your login.")
+
+      const supabase = createClient()
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email: normalizeEmail(email),
+        password,
+      })
+      if (!signInError && data.session) {
+        await new Promise((r) => setTimeout(r, 100))
+        window.location.href = "/dashboard"
+        return
+      }
+      setSignInFallback(true)
       setDone(true)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not create your login.")
@@ -105,13 +120,14 @@ function ClaimSeatForm() {
               Login created
             </CardTitle>
             <CardDescription>
-              Your account is ready for {officeLabel || "your stake seat"}. Sign in with the email and password you just
-              chose.
+              {signInFallback
+                ? `Your account is ready for ${officeLabel || "your stake seat"}. Sign in with the email and password you just chose.`
+                : `Your account is ready for ${officeLabel || "your stake seat"}.`}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <Link
-              href="/login"
+              href="/login?claimed=1"
               className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
             >
               Go to sign in
@@ -168,6 +184,7 @@ function ClaimSeatForm() {
                     className={inputClass}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    onBlur={() => setEmail((v) => v.trim())}
                     placeholder="you@example.com"
                   />
                 </div>
