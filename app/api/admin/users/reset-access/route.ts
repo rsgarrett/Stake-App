@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireElevatedLeader } from "@/lib/auth/require-elevated-leader"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { resolveAppOrigin } from "@/lib/settings/seat-claim"
+import {
+  STAKE_PRESIDENT_GUARD_MESSAGE,
+  assertActorMayMutateLogin,
+  isPresidentGuardError,
+} from "@/lib/auth/stake-president-guard"
 
 function generateTempPassword(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
@@ -38,7 +43,7 @@ export async function POST(req: NextRequest) {
     const admin = createAdminClient()
     const { data: profile, error: profileErr } = await admin
       .from("users")
-      .select("id, email, stake_id, full_name")
+      .select("id, email, stake_id, full_name, role")
       .eq("id", userId)
       .maybeSingle()
     if (profileErr) throw profileErr
@@ -47,6 +52,20 @@ export async function POST(req: NextRequest) {
     }
     if (profile.stake_id !== auth.ctx.stakeId) {
       return NextResponse.json({ error: "That account is not in your stake." }, { status: 403 })
+    }
+
+    try {
+      await assertActorMayMutateLogin(admin, {
+        stakeId: auth.ctx.stakeId,
+        actorUserId: auth.ctx.userId,
+        targetUserId: userId,
+        targetRole: profile.role,
+      })
+    } catch (guardErr) {
+      if (isPresidentGuardError(guardErr)) {
+        return NextResponse.json({ error: STAKE_PRESIDENT_GUARD_MESSAGE }, { status: 403 })
+      }
+      throw guardErr
     }
 
     const { error: confirmErr } = await admin.auth.admin.updateUserById(userId, {
