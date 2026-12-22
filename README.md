@@ -21,7 +21,7 @@ Member-confidential information (welfare, interview notes, membership matters) i
 - **Frontend**: Next.js 14+ (App Router) with React Server Components
 - **Backend**: Next.js API Routes + Supabase
 - **Database**: Supabase PostgreSQL with Row Level Security
-- **Auth**: Supabase Auth with role-based access
+- **Auth**: Supabase Auth with role-based access. Email-code reset and sign-in need the dashboard settings in `AUTH_EMAIL_SETUP.md`.
 - **Storage**: Supabase Storage for documents
 - **UI**: Tailwind CSS with shadcn/ui components
 
