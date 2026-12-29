@@ -2,18 +2,12 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireElevatedLeader } from "@/lib/auth/require-elevated-leader"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { resolveAppOrigin } from "@/lib/settings/seat-claim"
+import { generateTempPassword } from "@/lib/auth/temp-password"
 import {
   STAKE_PRESIDENT_GUARD_MESSAGE,
   assertActorMayMutateLogin,
   isPresidentGuardError,
 } from "@/lib/auth/stake-president-guard"
-
-function generateTempPassword(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
-  let out = ""
-  for (let i = 0; i < 12; i += 1) out += chars[Math.floor(Math.random() * chars.length)]
-  return out
-}
 
 /**
  * Stake presidency / clerks: give a seated person a new password, or a
@@ -35,7 +29,7 @@ export async function POST(req: NextRequest) {
     }
     if (userId === auth.ctx.userId) {
       return NextResponse.json(
-        { error: "Use the sign-in page to change your own password." },
+        { error: "Change your own password in Settings." },
         { status: 400 }
       )
     }

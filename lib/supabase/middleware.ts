@@ -1,6 +1,15 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
 import { isHttpDevHost } from "@/lib/http-dev-host"
+import { safeInternalPath } from "@/lib/auth/safe-redirect"
+
+function redirectWithCookies(url: URL, from: NextResponse) {
+  const redirect = NextResponse.redirect(url)
+  from.cookies.getAll().forEach((cookie) => {
+    redirect.cookies.set(cookie)
+  })
+  return redirect
+}
 
 export async function updateSession(request: NextRequest) {
   // Bypass Supabase for env probe — otherwise we'd 503 before the route runs (same as other /api routes).
@@ -94,9 +103,9 @@ export async function updateSession(request: NextRequest) {
       (request.nextUrl.pathname.startsWith("/login") ||
         request.nextUrl.pathname.startsWith("/register"))
     ) {
-      const url = request.nextUrl.clone()
-      url.pathname = "/dashboard"
-      return NextResponse.redirect(url)
+      const nextPath = safeInternalPath(request.nextUrl.searchParams.get("next"), "/dashboard")
+      const url = new URL(nextPath, request.nextUrl.origin)
+      return redirectWithCookies(url, supabaseResponse)
     }
     return supabaseResponse
   }
@@ -108,8 +117,13 @@ export async function updateSession(request: NextRequest) {
 
   if (!user) {
     const url = request.nextUrl.clone()
+    const nextPath = `${request.nextUrl.pathname}${request.nextUrl.search}`
     url.pathname = "/login"
-    return NextResponse.redirect(url)
+    url.search = ""
+    if (nextPath && nextPath !== "/") {
+      url.searchParams.set("next", nextPath)
+    }
+    return redirectWithCookies(url, supabaseResponse)
   }
 
   // IMPORTANT: You *must* return the supabaseResponse object as it is. If you're
@@ -127,4 +141,3 @@ export async function updateSession(request: NextRequest) {
 
   return supabaseResponse
 }
-

@@ -7,6 +7,7 @@ import {
   seatUserOnRoster,
   userHasOtherRosterSeats,
 } from "@/lib/settings/roster-login"
+import { generateTempPassword } from "@/lib/auth/temp-password"
 import {
   STAKE_PRESIDENT_GUARD_MESSAGE,
   STAKE_PRESIDENT_ROLE,
@@ -18,15 +19,6 @@ import {
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase()
-}
-
-function generateTempPassword(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
-  let out = ""
-  for (let i = 0; i < 12; i += 1) {
-    out += chars[Math.floor(Math.random() * chars.length)]
-  }
-  return out
 }
 
 /** Create auth + app user and optionally seat them on a roster row. */
