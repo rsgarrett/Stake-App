@@ -2,6 +2,14 @@ import { createHash, randomBytes } from "crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { appRoleForOfficeSlug, labelForOfficeSlug } from "@/lib/settings/stake-office-slugs"
 import { seatUserOnRoster } from "@/lib/settings/roster-login"
+import {
+  STAKE_PRESIDENT_GUARD_MESSAGE,
+  assertActorMayMutateSeat,
+  assertPresidentClaimTokenAllowed,
+  isPresidentGuardError,
+  isPresidentSeatSlug,
+  loadAndRequirePresidentGuard,
+} from "@/lib/auth/stake-president-guard"
 
 export const SEAT_CLAIM_PATH = "/claim-seat"
 export const SEAT_CLAIM_TTL_DAYS = 14
@@ -42,7 +50,7 @@ export async function createSeatClaimToken(
     createdBy?: string | null
     ttlDays?: number
   }
-): Promise<{ rawToken: string; expiresAt: string } | { error: string }> {
+): Promise<{ rawToken: string; expiresAt: string } | { error: string; status?: number }> {
   const personName = opts.personName.trim()
   if (!personName) return { error: "Seat has no calling-holder name yet." }
 
@@ -56,6 +64,28 @@ export async function createSeatClaimToken(
   if (row.assigned_user_id) {
     return { error: "This seat already has a login linked. Revoke it first if you need a new claim link." }
   }
+
+  try {
+    await loadAndRequirePresidentGuard(admin, opts.stakeId)
+    if (isPresidentSeatSlug(row.office_slug)) {
+      await assertActorMayMutateSeat(admin, {
+        stakeId: opts.stakeId,
+        actorUserId: opts.createdBy ?? "",
+        officeSlug: row.office_slug,
+      })
+      await assertPresidentClaimTokenAllowed(admin, {
+        stakeId: opts.stakeId,
+        officeSlug: row.office_slug,
+        createdBy: opts.createdBy,
+      })
+    }
+  } catch (err) {
+    if (isPresidentGuardError(err)) {
+      return { error: STAKE_PRESIDENT_GUARD_MESSAGE, status: 403 }
+    }
+    throw err
+  }
+
   // Prefer the roster's current holder name when present.
   const holderName = (row.person_name?.trim() || personName).trim()
 
@@ -89,6 +119,33 @@ export async function createSeatClaimToken(
   return { rawToken, expiresAt }
 }
 
+async function presidentClaimRefusal(
+  admin: SupabaseClient,
+  rosterRowId: string,
+  createdBy: string | null | undefined
+): Promise<{ error: string; status: number } | null> {
+  const { data: seat } = await admin
+    .from("stake_permission_roster")
+    .select("id, stake_id, office_slug, assigned_user_id")
+    .eq("id", rosterRowId)
+    .maybeSingle()
+  if (!seat) return { error: "The seat for this link no longer exists.", status: 404 }
+  if (!isPresidentSeatSlug(seat.office_slug)) return null
+  try {
+    await assertPresidentClaimTokenAllowed(admin, {
+      stakeId: seat.stake_id,
+      officeSlug: seat.office_slug,
+      createdBy,
+    })
+    return null
+  } catch (err) {
+    if (isPresidentGuardError(err)) {
+      return { error: STAKE_PRESIDENT_GUARD_MESSAGE, status: 403 }
+    }
+    throw err
+  }
+}
+
 export async function loadClaimPreview(
   admin: SupabaseClient,
   rawToken: string
@@ -103,7 +160,7 @@ export async function loadClaimPreview(
   const tokenHash = hashClaimToken(rawToken)
   const { data: token, error } = await admin
     .from("seat_claim_tokens")
-    .select("id, person_name, expires_at, used_at, roster_row_id")
+    .select("id, person_name, expires_at, used_at, roster_row_id, created_by, stake_id")
     .eq("token_hash", tokenHash)
     .maybeSingle()
 
@@ -129,6 +186,9 @@ export async function loadClaimPreview(
     return { error: "This seat already has a login. Sign in instead.", status: 409 }
   }
 
+  const refused = await presidentClaimRefusal(admin, token.roster_row_id, token.created_by)
+  if (refused) return refused
+
   return {
     personName: token.person_name,
     officeLabel: labelForOfficeSlug(seat.office_slug),
@@ -151,7 +211,7 @@ export async function claimSeatWithToken(
   const tokenHash = hashClaimToken(opts.rawToken)
   const { data: token } = await admin
     .from("seat_claim_tokens")
-    .select("id, stake_id, roster_row_id, person_name, expires_at, used_at")
+    .select("id, stake_id, roster_row_id, person_name, expires_at, used_at, created_by")
     .eq("token_hash", tokenHash)
     .single()
   if (!token || token.used_at) return { error: "This claim link is no longer valid.", status: 410 }
@@ -163,6 +223,9 @@ export async function claimSeatWithToken(
     .single()
   if (!seat) return { error: "The seat for this link no longer exists.", status: 404 }
   if (seat.assigned_user_id) return { error: "This seat already has a login. Sign in instead.", status: 409 }
+
+  const refused = await presidentClaimRefusal(admin, token.roster_row_id, token.created_by)
+  if (refused) return refused
 
   // Email must not already belong to another account.
   const { data: existingProfile } = await admin
@@ -203,9 +266,12 @@ export async function claimSeatWithToken(
   }
 
   try {
-    await seatUserOnRoster(admin, token.stake_id, token.roster_row_id, userId)
+    await seatUserOnRoster(admin, token.stake_id, token.roster_row_id, userId, token.created_by)
   } catch (e) {
     await admin.auth.admin.deleteUser(userId)
+    if (isPresidentGuardError(e)) {
+      return { error: STAKE_PRESIDENT_GUARD_MESSAGE, status: 403 }
+    }
     return { error: e instanceof Error ? e.message : "Could not seat the account.", status: 500 }
   }
 

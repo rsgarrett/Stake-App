@@ -15,6 +15,7 @@ import type { UserRole } from "@/types"
 import { englishMenuTitleCase } from "@/lib/utils/english-menu-title-case"
 import { AlertCircle, Copy, KeyRound, Plus, Shield, Trash2, UserPlus, UserRoundCog } from "lucide-react"
 import { useLiveRefresh } from "@/lib/live/use-live-refresh"
+import { canManagePresidentSeat, shouldKeepOwnLoginOnHandover } from "@/lib/settings/president-handover"
 
 export interface StakePermissionRosterRow {
   id: string
@@ -105,9 +106,16 @@ export function PermissionsRoster() {
   } | null>(null)
 
   const canEdit = canEditStakePermissionRoster(myRole)
+  const presidentSeat = roster.find((r) => r.office_slug === "stake_president")
+  const canManagePresident = canManagePresidentSeat({
+    myUserId,
+    myRole,
+    presidentHolderUserId: presidentSeat?.assigned_user_id ?? null,
+  })
 
   const copyClaimLinkForSeat = async (row: StakePermissionRosterRow) => {
     if (!canEdit) return
+    if (row.office_slug === "stake_president" && !canManagePresident) return
     const holder = row.person_name?.trim()
     if (!holder) {
       window.alert(
@@ -323,9 +331,19 @@ export function PermissionsRoster() {
     return payload.message || "Login updated."
   }
 
-  const handleRemovedUser = async (previousId: string, excludeRowId: string) => {
+  const handleRemovedUser = async (previousId: string, excludeRowId: string, successorAssigned: boolean) => {
     const stillElsewhere = roster.some((x) => x.id !== excludeRowId && x.assigned_user_id === previousId)
     if (stillElsewhere) return
+
+    // Handover of the president's own seat must keep his login. The database
+    // promotes the successor when the seat is reassigned; he can then step down.
+    if (shouldKeepOwnLoginOnHandover(previousId, myUserId)) {
+      if (successorAssigned) {
+        const { error: stepDownErr } = await supabase.from("users").update({ role: "viewer" }).eq("id", previousId)
+        if (stepDownErr) throw stepDownErr
+      }
+      return
+    }
 
     if (revokeRemovedLogin) {
       await revokeUserLogin(previousId, false)
@@ -337,6 +355,7 @@ export function PermissionsRoster() {
 
   const provisionLoginForSeat = async (row: StakePermissionRosterRow) => {
     if (!canEdit) return
+    if (row.office_slug === "stake_president" && !canManagePresident) return
     setSavingId(row.id)
     setError(null)
     setLastProvisionMessage(null)
@@ -395,12 +414,17 @@ export function PermissionsRoster() {
       if (rErr) throw rErr
 
       if (previousId && previousId !== newUserId) {
-        await handleRemovedUser(previousId, row.id)
+        await handleRemovedUser(previousId, row.id, Boolean(newUserId))
       }
 
       if (newUserId) {
-        const { error: uNew } = await supabase.from("users").update({ role: targetRole }).eq("id", newUserId)
-        if (uNew) throw uNew
+        // President-seat handover: the database already promotes the successor.
+        const handingOwnPresidentSeat =
+          row.office_slug === "stake_president" && previousId === myUserId && newUserId !== myUserId
+        if (!handingOwnPresidentSeat) {
+          const { error: uNew } = await supabase.from("users").update({ role: targetRole }).eq("id", newUserId)
+          if (uNew) throw uNew
+        }
       }
 
       await load()
@@ -429,7 +453,7 @@ export function PermissionsRoster() {
       if (previousId) {
         const { error: rErr } = await supabase.from("stake_permission_roster").update({ assigned_user_id: null }).eq("id", row.id)
         if (rErr) throw rErr
-        await handleRemovedUser(previousId, row.id)
+        await handleRemovedUser(previousId, row.id, false)
       }
       const { error: delErr } = await supabase.from("stake_permission_roster").delete().eq("id", row.id)
       if (delErr) throw delErr
@@ -502,6 +526,9 @@ export function PermissionsRoster() {
     const appRolePretty = englishMenuTitleCase(appRole.replace(/_/g, " "))
 
     const callingHolder = row.person_name?.trim() || null
+    const isPresidentSeat = row.office_slug === "stake_president"
+    const canEditThisSeat = canEdit && (!isPresidentSeat || canManagePresident)
+    const seatedIsSelf = Boolean(seated && seated.id === myUserId)
 
     let primary = callingHolder ?? "Vacant"
     let fromHc = false
@@ -538,6 +565,11 @@ export function PermissionsRoster() {
                 &amp; password), or create a login manually below.
               </p>
             ) : null}
+            {isPresidentSeat && canEdit && !canManagePresident ? (
+              <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1 inline-block">
+                Only the stake president can change this seat or login.
+              </p>
+            ) : null}
             {!seated && !callingHolder ? (
               <p className="text-xs text-amber-800">No one seated — create a login below or assign an existing stake account.</p>
             ) : null}
@@ -551,7 +583,7 @@ export function PermissionsRoster() {
           <div className="w-full sm:max-w-xs shrink-0 space-y-2">
             <label className="block text-xs font-semibold uppercase tracking-wide text-gray-500">Assign member</label>
             <select
-              disabled={!canEdit || savingId === row.id}
+              disabled={!canEditThisSeat || savingId === row.id}
               className={selectClass}
               value={row.assigned_user_id ?? ""}
               onChange={(e) => {
@@ -571,7 +603,7 @@ export function PermissionsRoster() {
               })}
             </select>
             <div className="flex flex-col gap-2">
-              {canEdit && !seated && callingHolder ? (
+              {canEditThisSeat && !seated && callingHolder ? (
                 <Button
                   type="button"
                   size="sm"
@@ -583,7 +615,7 @@ export function PermissionsRoster() {
                   {claimingForRowId === row.id ? "Refreshing claim link…" : "Refresh claim link"}
                 </Button>
               ) : null}
-              {canEdit && !seated ? (
+              {canEditThisSeat && !seated ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -601,7 +633,7 @@ export function PermissionsRoster() {
                   {creatingForRowId === row.id ? "Cancel create login" : "Create login manually"}
                 </Button>
               ) : null}
-              {canEdit && seated && seated.id !== myUserId ? (
+              {canEditThisSeat && seated && seated.id !== myUserId ? (
                 <>
                   <Button
                     type="button"
@@ -626,7 +658,7 @@ export function PermissionsRoster() {
                   </Button>
                 </>
               ) : null}
-              {canEdit && row.assigned_user_id ? (
+              {canEditThisSeat && row.assigned_user_id ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -638,7 +670,7 @@ export function PermissionsRoster() {
                   Remove from seat
                 </Button>
               ) : null}
-              {canEdit && seated ? (
+              {canEditThisSeat && seated && !seatedIsSelf ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -682,7 +714,7 @@ export function PermissionsRoster() {
                 </Button>
               ) : null}
             </div>
-            {canEdit && creatingForRowId === row.id ? (
+            {canEditThisSeat && creatingForRowId === row.id ? (
               <div className="mt-3 rounded-lg border border-indigo-100 bg-indigo-50/50 p-3 space-y-2">
                 <p className="text-xs font-semibold text-indigo-900">New login for {label}</p>
                 <input

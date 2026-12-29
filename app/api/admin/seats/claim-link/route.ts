@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
       createdBy: auth.ctx.userId,
     })
     if ("error" in result) {
-      return NextResponse.json({ error: result.error }, { status: 400 })
+      return NextResponse.json({ error: result.error }, { status: result.status ?? 400 })
     }
 
     const claimUrl = claimUrlForToken(resolveAppOrigin(req.nextUrl.origin), result.rawToken)
